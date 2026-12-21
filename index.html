@@ -15526,6 +15526,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
 
   function runCompileNow(syncImmediate) {
+    if (window.__GN && window.__GN.isEnabled()) return null;
     clearTimers();
     if (STORE.getOff()) {
       paintButton('GRAY', 'NEIL OFF (right-click or long-press ▲ to enable)');
@@ -15614,6 +15615,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
 
   function scheduleCompile(delayMs) {
+    if (window.__GN && window.__GN.isEnabled()) return;
     if (STORE.getOff()) {
       paintButton('GRAY', 'NEIL OFF (right-click or long-press ▲ to enable)');
       renderStrip('', null);
@@ -15716,6 +15718,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
 
   async function handlePayloadTap(e) {
+    if (window.__GN && window.__GN.isEnabled()) return;
     if (state.passThrough) return;
     if (state.longPressFired) {
       state.longPressFired = false;
@@ -15941,5 +15944,1717 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 })();
 </script>
 <!-- CMP_NEIL_P3_END -->
+
+<!-- CMP_GEMINI_NEURAL_START -->
+<style id="cmp-gn-style">
+html.in-pv #gnKeyModal,
+html.in-pv #gnPreviewModal { display: none !important; }
+
+#gnKeyModal, #gnPreviewModal {
+  position: fixed; inset: 0; z-index: 99990;
+  background: rgba(0, 4, 30, 0.82); backdrop-filter: blur(8px);
+  display: none; align-items: center; justify-content: center;
+  padding: 14px; font-family: 'JetBrains Mono', monospace; color: #e2e8f0;
+}
+#gnKeyModal.open, #gnPreviewModal.open { display: flex; }
+
+.gn-box {
+  width: min(94vw, 560px); max-height: 86vh; overflow-y: auto;
+  background: #050828; border: 1px solid rgba(0, 245, 138, 0.55);
+  border-radius: 14px; padding: 18px 20px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.78);
+  display: flex; flex-direction: column; gap: 11px;
+}
+#gnPreviewModal .gn-box { width: min(95vw, 720px); border-color: rgba(56, 189, 248, 0.55); }
+
+.gn-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gn-hd h4 { margin: 0; font-size: 13px; color: #00f58a; letter-spacing: 0.4px; }
+#gnPreviewModal .gn-hd h4 { color: #38bdf8; }
+.gn-sub { font-size: 10px; color: #94a3b8; line-height: 1.45; }
+.gn-lbl { font-size: 10px; font-weight: 700; color: #cbd5e1; margin-bottom: 4px; display: block; }
+
+.gn-ta, .gn-inp, .gn-sel {
+  width: 100%; background: #0b1038; border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff; border-radius: 8px; padding: 8px 10px;
+  font: 11px/1.45 'JetBrains Mono', monospace; outline: none;
+}
+.gn-ta { resize: vertical; min-height: 78px; white-space: pre; }
+.gn-ta:focus, .gn-inp:focus, .gn-sel:focus { border-color: #00f58a; }
+
+.gn-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.gn-row > * { flex: 1 1 140px; }
+.gn-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 4px; }
+
+.gn-btn {
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #ffffff; padding: 7px 14px; border-radius: 7px;
+  font: 700 10px/1 'JetBrains Mono', monospace; cursor: pointer;
+}
+.gn-btn:hover { background: rgba(255, 255, 255, 0.18); }
+.gn-btn.go { background: #00f58a; color: #000432; border-color: #00f58a; }
+.gn-btn.go:hover { filter: brightness(1.1); }
+.gn-btn.danger { border-color: #ff2e5b; color: #ff6b8b; }
+
+.gn-stat {
+  font-size: 10px; color: #cbd5e1; background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 8px 10px; line-height: 1.5;
+}
+.gn-slice-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: #0b1038; border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 7px; padding: 6px 10px; font-size: 10px;
+}
+.gn-slice-item .gn-sl-meta { color: #94a3b8; font-size: 9px; margin-top: 2px; }
+.gn-slice-del {
+  background: transparent; border: 1px solid #ff2e5b; color: #ff6b8b;
+  border-radius: 5px; padding: 3px 7px; font: 700 10px 'JetBrains Mono', monospace; cursor: pointer;
+}
+.gn-slice-del:hover { background: #ff2e5b; color: #ffffff; }
+.gn-pre {
+  background: #02051c; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px;
+  padding: 8px 10px; font-size: 10px; line-height: 1.45; color: #e2e8f0;
+  max-height: 170px; overflow: auto; white-space: pre-wrap; margin: 0;
+}
+
+.neil-chip.gn-key-chip { border-color: #38bdf8; color: #38bdf8; }
+.neil-chip.gn-slice-chip { border-color: #a855f7; color: #d8b4fe; }
+.neil-chip.gn-setup-chip { border-color: #ffd600; color: #ffd600; }
+</style>
+
+<script id="cmp-gemini-neural">
+(function () {
+  'use strict';
+
+  var LS_KEY        = 'aicompiler_gn_cfg';
+  var DEBOUNCE_MS   = 650;
+  var PAYLOAD_SIG   = '\u200B\u200B\u200B';
+  var TOK_SPLIT     = '===' + 'SPLIT' + '===';
+  var TOK_BLOCK     = '===' + 'BLOCK' + '===';
+  var TOK_END_PATCH = '===' + 'END_PATCH' + '===';
+  var TOK_PULL      = '===' + 'PULL' + '===';
+  var TOK_END_PULL  = '===' + 'END_PULL' + '===';
+  var TOK_NEED_USER = '===' + 'NEED_USER' + '===';
+  var FENCE         = String.fromCharCode(96, 96, 96);
+  var STYLE_OPEN_RE  = new RegExp('<sty' + 'le\\b', 'i');
+  var STYLE_CLOSE_RE = new RegExp('<\\/sty' + 'le>', 'i');
+
+  var MODEL_FALLBACKS = [
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.0-flash',
+    'gemini-2.5-pro'
+  ];
+
+  var cfg = {
+    enabled: true,
+    keys: [],
+    model: 'gemini-2.5-flash',
+    maxLines: 550,
+    repoRules: Object.create(null),
+    history: []
+  };
+
+  var keyRot = { idx: 0, cooldown: Object.create(null) };
+
+  var st = {
+    mode: 'RED',          // RED | YELLOW | GREEN | GRAY
+    reason: 'Empty prompt',
+    jobId: 0,
+    debounceTimer: 0,
+    abortCtrl: null,
+    inFlightPromise: null,
+    lastSig: '',
+    lastPrompt: '',
+    compiled: null,       // { plan, slices, payload, tokenEst, totalLines, ms, model, keyNum, repo, isMulti, primaryFile }
+    removedKeys: Object.create(null),
+    extraSpecs: [],
+    longPressTimer: 0,
+    longPressFired: false
+  };
+
+  function loadCfg() {
+    try {
+      var raw = localStorage.getItem(LS_KEY);
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return;
+      cfg.enabled = parsed.enabled !== false;
+      cfg.keys = Array.isArray(parsed.keys) ? parsed.keys.filter(Boolean) : [];
+      cfg.model = (typeof parsed.model === 'string' && parsed.model.trim()) ? parsed.model.trim() : 'gemini-2.5-flash';
+      cfg.maxLines = Math.max(200, Math.min(1200, parseInt(parsed.maxLines, 10) || 550));
+      cfg.repoRules = (parsed.repoRules && typeof parsed.repoRules === 'object') ? parsed.repoRules : Object.create(null);
+      cfg.history = Array.isArray(parsed.history) ? parsed.history.slice(-40) : [];
+    } catch (e) {}
+  }
+
+  function saveCfg() {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify({
+        enabled: cfg.enabled,
+        keys: cfg.keys,
+        model: cfg.model,
+        maxLines: cfg.maxLines,
+        repoRules: cfg.repoRules,
+        history: cfg.history.slice(-40)
+      }));
+    } catch (e) {}
+  }
+
+  loadCfg();
+
+  function hasKeys() { return Array.isArray(cfg.keys) && cfg.keys.length > 0; }
+  function isEnabled() { return hasKeys(); }
+
+  function fastHash(str) {
+    var s = String(str || ''), h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h) ^ s.charCodeAt(i);
+    return (h >>> 0).toString(16);
+  }
+
+  function cleanPath(p) {
+    return String(p || '').trim().replace(/^['"\x60]+|['"\x60]+$/g, '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+  }
+
+  function getBtn() { return document.getElementById('payloadBtn'); }
+  function getInput() { return document.getElementById('aiInstruction'); }
+
+  function isMultiRepo() {
+    return !!(window.__vfs && window.__vfs.repo && typeof window.__vfs.isMultiFile === 'function' && window.__vfs.isMultiFile());
+  }
+
+  function getRepoName() {
+    if (window.__vfs && window.__vfs.repo) return window.__vfs.repo;
+    return window.ghCurrentRepo || 'local';
+  }
+
+  function getPrimaryFile() {
+    if (isMultiRepo() && window.__vfs.activeFile) return window.__vfs.activeFile;
+    return cleanPath(window.ghFilePath || 'index.html') || 'index.html';
+  }
+
+  function getRawSource() {
+    if (typeof window.sourceContent === 'string' && window.sourceContent.length > 0) return window.sourceContent;
+    var cv = document.getElementById('codeView');
+    return (cv && cv.value) ? cv.value : '';
+  }
+
+  function getLightshot() {
+    try {
+      if (window.__cmpLightshot && typeof window.__cmpLightshot.getState === 'function') {
+        var s = window.__cmpLightshot.getState();
+        if (s && s.active) return s;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function isNativePassthrough(txt) {
+    var s = String(txt || '').trim();
+    if (!s) return false;
+    if (s.indexOf('=>') >= 0) return true;
+    if (/@(?!keys\b)[\w$-]+/i.test(s)) return true;
+    return false;
+  }
+
+  function computeSig(promptText) {
+    var ls = getLightshot();
+    var lsSig = ls ? (ls.sig || 'ls-on') : 'no-ls';
+    var repo = getRepoName();
+    var srcSig = '';
+    if (isMultiRepo()) {
+      var paths = window.__vfs.getFilePaths();
+      srcSig = 'mf:' + paths.length + ':' + (window.__vfs.headSha || '') + ':' + window.__vfs.getDirtyPaths().map(function (p) {
+        return p + ':' + fastHash(window.__vfs.files[p] ? window.__vfs.files[p].content : '');
+      }).join(',');
+    } else {
+      srcSig = 'sf:' + fastHash(getRawSource());
+    }
+    var rmSig = Object.keys(st.removedKeys).sort().join(',');
+    var exSig = st.extraSpecs.map(function (x) { return x.file + ':' + x.start + '-' + x.end; }).join(',');
+    return repo + '|' + srcSig + '|' + lsSig + '|' + rmSig + '|' + exSig + '|' + cfg.model + '|' + String(promptText || '').trim();
+  }
+
+  function paintBtn(mode, titleText, subClass) {
+    st.mode = mode;
+    var btn = getBtn();
+    if (!btn) return;
+    btn.classList.remove('ng-typing', 'ng-warming', 'ng-working', 'ng-ready', 'ng-off');
+    if (mode === 'YELLOW') btn.classList.add(subClass || 'ng-working');
+    else if (mode === 'GREEN') btn.classList.add('ng-ready');
+    else if (mode === 'GRAY') btn.classList.add('ng-off');
+    if (titleText) btn.title = titleText;
+  }
+
+  function ensureStrip() {
+    var strip = document.getElementById('neilStrip');
+    if (!strip && document.body) {
+      strip = document.createElement('div');
+      strip.id = 'neilStrip';
+      document.body.appendChild(strip);
+    }
+    return strip;
+  }
+
+  function mkChip(cls, text, title, onClick, onCtx) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'neil-chip ' + (cls || '');
+    b.textContent = text;
+    if (title) b.title = title;
+    if (onClick) b.addEventListener('click', function (ev) { ev.stopPropagation(); onClick(ev); });
+    if (onCtx) b.addEventListener('contextmenu', function (ev) { ev.preventDefault(); ev.stopPropagation(); onCtx(ev); });
+    return b;
+  }
+
+  function renderStrip(forceSetupBanner) {
+    var strip = ensureStrip();
+    if (!strip) return;
+
+    // When no keys are configured, leave NEIL in control and only append a setup chip
+    if (!hasKeys()) {
+      var oldSetup = strip.querySelector('.gn-setup-chip');
+      if (oldSetup) oldSetup.remove();
+      if (forceSetupBanner || strip.classList.contains('neil-show')) {
+        strip.appendChild(mkChip(
+          'gn-setup-chip',
+          '\uD83D\uDD11 Add Gemini Keys (1-Shot)',
+          'Configure Gemini API keys to turn messy English into 1-shot sliced patches',
+          function () { openKeyModal(); }
+        ));
+        strip.classList.add('neil-show');
+      }
+      return;
+    }
+
+    var inp = getInput();
+    var promptText = inp ? inp.value.trim() : '';
+    var ls = getLightshot();
+
+    if (!cfg.enabled) {
+      strip.classList.remove('neil-show');
+      strip.textContent = '';
+      return;
+    }
+
+    if (isNativePassthrough(promptText)) {
+      strip.classList.remove('neil-show');
+      strip.textContent = '';
+      return;
+    }
+
+    strip.textContent = '';
+
+    if (!promptText && !ls) {
+      if (forceSetupBanner) {
+        var meta0 = document.createElement('span');
+        meta0.className = 'neil-meta';
+        meta0.textContent = '\uD83E\uDDE0 1-Shot Neural Ready (' + cfg.model + ' \u00B7 ' + cfg.keys.length + ' key' + (cfg.keys.length === 1 ? '' : 's') + ')';
+        strip.appendChild(meta0);
+        strip.appendChild(mkChip('gn-key-chip', '\uD83D\uDD11 Keys / Rules', 'Manage Gemini API keys, model, and per-repo neural rules', function () { openKeyModal(); }));
+        strip.classList.add('neil-show');
+      } else {
+        strip.classList.remove('neil-show');
+      }
+      return;
+    }
+
+    if (st.mode === 'YELLOW') {
+      var m1 = document.createElement('span');
+      m1.className = 'neil-meta';
+      m1.textContent = '\uD83E\uDDE0 ' + (st.reason || 'Compiling 1-shot neural payload\u2026');
+      strip.appendChild(m1);
+      strip.appendChild(mkChip('neil-cand', '\u26A1 Run Now', 'Compile immediately without waiting', function () { runCompileNow(); }));
+      strip.appendChild(mkChip('gn-key-chip', '\uD83D\uDD11', 'Gemini keys & settings', function () { openKeyModal(); }));
+      strip.classList.add('neil-show');
+      return;
+    }
+
+    if (st.mode === 'GREEN' && st.compiled) {
+      var c = st.compiled;
+      var tokLabel = c.tokenEst >= 1000 ? ((c.tokenEst / 1000).toFixed(1) + 'k tok') : (c.tokenEst + ' tok');
+      strip.appendChild(mkChip(
+        'neil-ok',
+        '\uD83E\uDDE0 1-SHOT \u2713 \u00B7 ' + c.slices.length + ' slice' + (c.slices.length === 1 ? '' : 's') + ' (' + c.totalLines + 'L, ~' + tokLabel + ')',
+        'Click to inspect/edit Neural Spec & code slices',
+        function () { openPreviewModal(); }
+      ));
+
+      c.slices.slice(0, 6).forEach(function (sl) {
+        var shortF = sl.file.split('/').pop();
+        var sKey = sl.file + ':' + sl.startLine + '-' + sl.endLine;
+        strip.appendChild(mkChip(
+          'gn-slice-chip',
+          shortF + ':L' + sl.startLine + '-' + sl.endLine,
+          (sl.reason || 'Slice') + ' \u2014 Click to inspect, Right-click to drop slice',
+          function () { openPreviewModal(); },
+          function () {
+            st.removedKeys[sKey] = 1;
+            rebuildFromCurrentPlan();
+          }
+        ));
+      });
+
+      strip.appendChild(mkChip('neil-cand', '\u21BB', 'Re-run Gemini 1-shot slicer', function () {
+        st.removedKeys = Object.create(null);
+        st.extraSpecs = [];
+        runCompileNow(true);
+      }));
+      strip.appendChild(mkChip('gn-key-chip', '\uD83D\uDD11', 'Gemini keys & repo rules', function () { openKeyModal(); }));
+      strip.classList.add('neil-show');
+      return;
+    }
+
+    // RED error state
+    strip.appendChild(mkChip(
+      'neil-err',
+      '\uD83E\uDDE0 ' + String(st.reason || 'Neural compile failed').slice(0, 72),
+      st.reason || 'Click to retry',
+      function () { runCompileNow(true); }
+    ));
+    strip.appendChild(mkChip('neil-cand', '\u21BB Retry', 'Retry Gemini compile', function () { runCompileNow(true); }));
+    strip.appendChild(mkChip('gn-key-chip', '\uD83D\uDD11 Keys', 'Check or rotate Gemini API keys', function () { openKeyModal(); }));
+    strip.classList.add('neil-show');
+  }
+
+  // ── Repo Atlas Builder (Compact High-Signal Context for Gemini Flash) ──
+  function getPreviewRuntimeErrors() {
+    try {
+      var pv = document.getElementById('preview');
+      if (pv && pv.contentWindow && Array.isArray(pv.contentWindow.__aiErrs)) {
+        return pv.contentWindow.__aiErrs.slice(0, 6);
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  function getCompactUiMap() {
+    try {
+      var pv = document.getElementById('preview');
+      if (!pv || !pv.offsetWidth || window.isCodeMode) return '';
+      var pd = pv.contentDocument, win = pv.contentWindow;
+      if (!pd || !pd.body || !win) return '';
+      var els = pd.body.querySelectorAll('*');
+      var tagOk = /^(BUTTON|INPUT|SELECT|TEXTAREA|A|CANVAS|H1|H2|H3|NAV|HEADER|FOOTER)$/;
+      var out = [];
+      for (var i = 0; i < els.length && i < 3000 && out.length < 32; i++) {
+        var el = els[i];
+        if (!(el.id || tagOk.test(el.tagName))) continue;
+        if (el.closest && el.closest('svg')) continue;
+        var r = el.getBoundingClientRect();
+        if (r.width < 4 || r.height < 4) continue;
+        var cs = win.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        var t = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 26) || (el.getAttribute('placeholder') || el.title || '').slice(0, 26);
+        var cls = (typeof el.className === 'string' ? el.className : '').trim().split(/\s+/).filter(Boolean).slice(0, 2);
+        out.push(el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls.length ? '.' + cls.join('.') : '') + (t ? ' "' + t + '"' : '') + ' (' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ')');
+      }
+      return out.length ? ('VISIBLE UI ELEMENTS:\n' + out.join('\n')) : '';
+    } catch (e) { return ''; }
+  }
+
+  function extractPromptKeywords(promptText) {
+    var stop = 'the and for with that this from into make change please then when also should would could just have are was but you your its all any can will get need want bhai mera meri karo karna hai nhi nahi aur jab toh'.split(' ');
+    return (String(promptText || '').toLowerCase().match(/[a-z0-9_$#.\-]{3,}/g) || []).filter(function (w, i, a) {
+      return a.indexOf(w) === i && stop.indexOf(w) < 0;
+    }).slice(0, 14);
+  }
+
+  function buildGrepHintsSingle(lines, words) {
+    if (!words.length) return '';
+    var hits = [];
+    for (var w = 0; w < words.length && hits.length < 28; w++) {
+      var tok = words[w];
+      var tokHits = [];
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].toLowerCase().indexOf(tok) >= 0) {
+          tokHits.push('L' + (i + 1) + ': ' + lines[i].trim().slice(0, 110));
+          if (tokHits.length > 14) break;
+        }
+      }
+      if (tokHits.length > 0 && tokHits.length <= 14) {
+        hits.push('[' + tok + '] ' + tokHits.slice(0, 6).join(' | '));
+      }
+    }
+    return hits.length ? ('KEYWORD GREP HITS:\n' + hits.join('\n')) : '';
+  }
+
+  function buildGrepHintsMulti(vfs, words) {
+    if (!words.length || !vfs || !vfs.files) return '';
+    var paths = vfs.getFilePaths();
+    var hits = [];
+    for (var w = 0; w < words.length && hits.length < 24; w++) {
+      var tok = words[w];
+      var tokHits = [];
+      for (var pi = 0; pi < paths.length && tokHits.length <= 12; pi++) {
+        var fp = paths[pi];
+        var f = vfs.files[fp];
+        if (!f || f.deleted) continue;
+        var lns = f.content.replace(/\r\n/g, '\n').split('\n');
+        for (var li = 0; li < lns.length && tokHits.length <= 12; li++) {
+          if (lns[li].toLowerCase().indexOf(tok) >= 0) {
+            tokHits.push(fp + ':L' + (li + 1) + ' ' + lns[li].trim().slice(0, 85));
+          }
+        }
+      }
+      if (tokHits.length > 0 && tokHits.length <= 12) {
+        hits.push('[' + tok + '] ' + tokHits.slice(0, 5).join(' | '));
+      }
+    }
+    return hits.length ? ('CROSS-FILE GREP HITS:\n' + hits.join('\n')) : '';
+  }
+
+  function buildAtlasForGemini(promptText) {
+    var repo = getRepoName();
+    var multi = isMultiRepo();
+    var primaryFile = getPrimaryFile();
+    var words = extractPromptKeywords(promptText);
+    var parts = [];
+
+    if (multi) {
+      var vfs = window.__vfs;
+      parts.push('REPO: ' + repo + ' (MULTI-FILE, adapter=' + vfs.adapter + ', activeFile=' + primaryFile + ')');
+      parts.push('REPOSITORY SKELETON (path (lines) | symbols):\n' + vfs.buildSkeleton(21000));
+      var mgHits = buildGrepHintsMulti(vfs, words);
+      if (mgHits) parts.push(mgHits);
+    } else {
+      var src = getRawSource();
+      var norm = src.replace(/\r\n/g, '\n');
+      var lines = norm ? norm.split('\n') : [];
+      parts.push('REPO: ' + repo + ' (SINGLE-FILE: ' + primaryFile + ', ' + lines.length + ' lines)');
+
+      var notesRe = new RegExp('<!' + '--\\s*AI-NOTES([\\s\\S]*?)-' + '->');
+      var nm = notesRe.exec(norm);
+      if (nm && nm[1].trim()) {
+        parts.push('AI-NOTES:\n' + nm[1].trim().slice(0, 1400));
+      }
+
+      if (window.__v5Ctx && typeof window.__v5Ctx.extractSymbols === 'function') {
+        var syms = window.__v5Ctx.extractSymbols(primaryFile, norm);
+        var byZ = { html: [], css: [], js: [], other: [] };
+        syms.forEach(function (s) {
+          var lbl = s.end > s.start ? (s.name + ':' + s.start + '-' + s.end) : (s.name + ':' + s.start);
+          if (byZ[s.zone]) byZ[s.zone].push(lbl);
+          else byZ.other.push(lbl);
+        });
+        var mapRows = [];
+        if (byZ.html.length) mapRows.push('HTML: ' + byZ.html.join(', '));
+        if (byZ.css.length) mapRows.push('CSS: ' + byZ.css.join(', '));
+        if (byZ.js.length) mapRows.push('JS: ' + byZ.js.join(', '));
+        if (byZ.other.length) mapRows.push('OTHER: ' + byZ.other.join(', '));
+        parts.push('SYMBOL MAP:\n' + mapRows.join('\n').slice(0, 15000));
+      }
+
+      // Also include major section markers (<!-- ... --> / /* === ... */ / // ── ...)
+      var secLines = [];
+      for (var i = 0; i < lines.length && secLines.length < 90; i++) {
+        var ln = lines[i];
+        if (/^[ \t]*(?:\/\/|\/\*)\s*(?:[\u2500\u2501\u2550=-]{2,}|={3,})\s*\S/.test(ln) || /CMP_[A-Z0-9_]+_START|<script\s+id=/.test(ln)) {
+          secLines.push('L' + (i + 1) + ': ' + ln.trim().slice(0, 90));
+        }
+      }
+      if (secLines.length) parts.push('FILE SECTIONS:\n' + secLines.join('\n'));
+
+      var sgHits = buildGrepHintsSingle(lines, words);
+      if (sgHits) parts.push(sgHits);
+    }
+
+    var uiMap = getCompactUiMap();
+    if (uiMap) parts.push(uiMap);
+
+    var ls = getLightshot();
+    if (ls && ls.visualReport) {
+      parts.push('LIGHTSHOT USER VISUAL MARKING:\n' + ls.visualReport.slice(0, 2200));
+    }
+
+    var errs = getPreviewRuntimeErrors();
+    if (errs.length) {
+      parts.push('RUNTIME ERRORS:\n' + errs.map(function (e) { return e.m + (e.l ? ' @L' + e.l : ''); }).join('\n'));
+    }
+
+    if (window.__NEIL_STORE && typeof window.__NEIL_STORE.getAliasesForRepo === 'function') {
+      var aliases = window.__NEIL_STORE.getAliasesForRepo(repo);
+      var aKeys = Object.keys(aliases || {});
+      if (aKeys.length) {
+        parts.push('LEARNED USER ALIASES:\n' + aKeys.slice(0, 20).map(function (k) { return '"' + k + '" -> ' + aliases[k]; }).join(', '));
+      }
+    }
+
+    var repoRule = cfg.repoRules && cfg.repoRules[repo];
+    if (repoRule && String(repoRule).trim()) {
+      parts.push('CUSTOM REPO RULES:\n' + String(repoRule).trim().slice(0, 1200));
+    }
+
+    return {
+      repo: repo,
+      isMulti: multi,
+      primaryFile: primaryFile,
+      atlasText: parts.join('\n\n').slice(0, 32000)
+    };
+  }
+
+  // ── Gemini API Caller with Multi-Key Rotation & Model Fallback ──────────
+  var SYSTEM_PROMPT = [
+    'You are the Neural Intent Compiler & One-Shot Code Slicer for AI Compile (CMP).',
+    'Your job: take a messy, typo-filled, plain English or Hinglish user request plus a Repository Atlas, and produce a strict JSON object that lets a downstream coding AI write the COMPLETE, exact patch in ONE SHOT (zero follow-up turns asking for code).',
+    '',
+    'RETURN STRICT JSON ONLY (no markdown prose outside JSON) with this exact schema:',
+    '{',
+    '  "intent": "Crystal-clear 1-2 sentence technical requirement stating exact behavior/UI/logic change",',
+    '  "root_cause": "Exact mechanism, CSS rule, function, or data flow involved",',
+    '  "steps": ["Concrete numbered implementation step 1", "Step 2"],',
+    '  "preserve": ["Existing behavior/layout/state that must remain unbroken"],',
+    '  "confidence": "high" | "medium" | "low",',
+    '  "slices": [',
+    '    { "file": "exact/path", "start": 120, "end": 180, "symbol": "", "grep": "", "reason": "why this slice is needed", "priority": 1 }',
+    '  ]',
+    '}',
+    '',
+    'CRITICAL ONE-SHOT SLICING RULES:',
+    '1. Include ALL links of the cause chain so the patching AI NEVER needs another turn: (a) target HTML/UI/XML markup, (b) winning CSS rules AND late !important overrides, (c) event listeners / handlers / core functions, (d) state, persistence, boot/init, or callers.',
+    '2. Keep slices tight and token-efficient (usually 2 to 7 slices, 20-120 lines each, total under 500 lines). Never request the whole file if it is large.',
+    '3. For every slice, use exact file paths from the Atlas. Supply start & end line numbers when known from the Symbol Map/Grep Hits. Whenever you are unsure of exact line numbers, ALSO set "symbol" (exact function/class/#id name) or "grep" (exact unique identifier/selector/string) so the local slicer resolves exact verbatim lines.',
+    '4. priority: 1 = must-edit or critical root-cause code; 2 = supporting caller/CSS/context.',
+    '5. Understand messy Hinglish/English/voice-to-text fluently and translate into crisp, unambiguous neural engineering instructions.'
+  ].join('\n');
+
+  function pickNextKeyIndex(triedMap) {
+    var n = cfg.keys.length;
+    if (!n) return -1;
+    var now = Date.now();
+    for (var offset = 0; offset < n; offset++) {
+      var idx = (keyRot.idx + offset) % n;
+      var k = cfg.keys[idx];
+      if (triedMap[idx]) continue;
+      if (keyRot.cooldown[k] && now < keyRot.cooldown[k]) continue;
+      keyRot.idx = (idx + 1) % n;
+      return idx;
+    }
+    // If all remaining keys are in cooldown, try the earliest-expiring untried one
+    var bestIdx = -1, bestExp = Infinity;
+    for (var j = 0; j < n; j++) {
+      if (triedMap[j]) continue;
+      var exp = keyRot.cooldown[cfg.keys[j]] || 0;
+      if (exp < bestExp) { bestExp = exp; bestIdx = j; }
+    }
+    return bestIdx;
+  }
+
+  function parseJsonLoose(rawText) {
+    var s = String(rawText || '').trim();
+    var fenceRe = new RegExp('^' + FENCE + '(?:json)?\\s*|\\s*' + FENCE + '$', 'gi');
+    s = s.replace(fenceRe, '').trim();
+    try { return JSON.parse(s); } catch (e1) {}
+    var a = s.indexOf('{');
+    var b = s.lastIndexOf('}');
+    if (a >= 0 && b > a) {
+      return JSON.parse(s.slice(a, b + 1));
+    }
+    throw new Error('Gemini returned non-JSON response');
+  }
+
+  async function callGeminiOneShot(promptText, atlasObj, signal) {
+    if (!cfg.keys.length) throw new Error('No Gemini API keys configured');
+
+    var models = [cfg.model].concat(MODEL_FALLBACKS.filter(function (m) { return m !== cfg.model; }));
+    var userMsg = [
+      'USER MESSY PROMPT:',
+      promptText || '(Use the Lightshot visual marking & annotations below)',
+      '',
+      'REPOSITORY ATLAS:',
+      atlasObj.atlasText
+    ].join('\n');
+
+    var bodyObj = {
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [{ role: 'user', parts: [{ text: userMsg }] }],
+      generationConfig: {
+        temperature: 0.15,
+        maxOutputTokens: 4096,
+        responseMimeType: 'application/json'
+      }
+    };
+    var bodyStr = JSON.stringify(bodyObj);
+    var lastErr = 'Gemini request failed';
+
+    for (var mIdx = 0; mIdx < models.length; mIdx++) {
+      var model = models[mIdx];
+      var tried = Object.create(null);
+      var modelMissing = false;
+
+      for (var attempt = 0; attempt < cfg.keys.length; attempt++) {
+        var kIdx = pickNextKeyIndex(tried);
+        if (kIdx < 0) break;
+        tried[kIdx] = 1;
+        var apiKey = cfg.keys[kIdx];
+
+        st.reason = 'Slicing via ' + model + ' (key ' + (kIdx + 1) + '/' + cfg.keys.length + ')\u2026';
+        renderStrip(false);
+
+        var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
+        var res;
+        try {
+          res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: bodyStr,
+            signal: signal
+          });
+        } catch (netErr) {
+          if (signal && signal.aborted) throw netErr;
+          lastErr = 'Network error: ' + ((netErr && netErr.message) || netErr);
+          continue;
+        }
+
+        var data = await res.json().catch(function () { return null; });
+        if (!res.ok) {
+          var errMsg = (data && data.error && data.error.message) ? data.error.message : ('HTTP ' + res.status);
+          lastErr = errMsg;
+          if (res.status === 404) {
+            modelMissing = true;
+            break;
+          }
+          if (res.status === 429 || res.status === 503 || /quota|rate|exhausted/i.test(errMsg)) {
+            keyRot.cooldown[apiKey] = Date.now() + 65000;
+            continue;
+          }
+          if (res.status === 400 || res.status === 401 || res.status === 403) {
+            if (/api key|permission|unauth/i.test(errMsg)) {
+              keyRot.cooldown[apiKey] = Date.now() + 300000;
+              continue;
+            }
+          }
+          continue;
+        }
+
+        var parts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+        var textParts = parts.filter(function (p) { return p && !p.thought && typeof p.text === 'string'; }).map(function (p) { return p.text; });
+        var rawOut = textParts.join('\n').trim();
+        if (!rawOut) {
+          lastErr = 'Empty response from ' + model;
+          continue;
+        }
+        var plan = parseJsonLoose(rawOut);
+        return { plan: plan, model: model, keyNum: kIdx + 1 };
+      }
+
+      if (!modelMissing) break;
+    }
+
+    throw new Error(lastErr);
+  }
+
+  // ── Local Precision Slicer & Cause-Chain Enricher ───────────────────────
+  function getFileContentAndLines(fp, isMulti) {
+    if (isMulti && window.__vfs && window.__vfs.files) {
+      var resolved = (window.__multiGate && typeof window.__multiGate.resolveVfsPath === 'function')
+        ? window.__multiGate.resolveVfsPath(fp, window.__vfs)
+        : (window.__vfs.files[fp] ? fp : '');
+      if (!resolved || !window.__vfs.files[resolved] || window.__vfs.files[resolved].deleted) return null;
+      var txt = window.__vfs.files[resolved].content.replace(/\r\n/g, '\n');
+      return { path: resolved, text: txt, lines: txt.split('\n') };
+    }
+    var singlePath = getPrimaryFile();
+    var src = getRawSource().replace(/\r\n/g, '\n');
+    if (!src) return null;
+    return { path: singlePath, text: src, lines: src.split('\n') };
+  }
+
+  function findLateCssOverrides(lines, ids) {
+    if (!ids.length) return [];
+    var out = [];
+    var inStyle = false;
+    var esc = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+    var idRes = ids.map(function (id) { return { id: id, re: new RegExp('#' + esc(id) + '(?![\\w-])') }; });
+
+    for (var i = 0; i < lines.length && out.length < 6; i++) {
+      var ln = lines[i];
+      if (!inStyle) {
+        if (STYLE_OPEN_RE.test(ln)) {
+          if (!STYLE_CLOSE_RE.test(ln)) inStyle = true;
+        }
+        continue;
+      }
+      if (STYLE_CLOSE_RE.test(ln)) { inStyle = false; continue; }
+      if (ln.indexOf('!important') < 0 && ln.indexOf('#') < 0) continue;
+      for (var k = 0; k < idRes.length; k++) {
+        if (idRes[k].re.test(ln)) {
+          // Scan ahead up to 18 lines for closing brace and !important
+          var endL = i + 1, depth = 0, hasImp = ln.indexOf('!important') >= 0;
+          for (var j = i; j < Math.min(lines.length, i + 18); j++) {
+            if (lines[j].indexOf('!important') >= 0) hasImp = true;
+            for (var c = 0; c < lines[j].length; c++) {
+              if (lines[j][c] === '{') depth++;
+              else if (lines[j][c] === '}') depth--;
+            }
+            endL = j + 1;
+            if (depth <= 0 && lines[j].indexOf('}') >= 0) break;
+          }
+          if (hasImp) {
+            out.push({ start: Math.max(1, i), end: Math.min(lines.length, endL + 1), reason: 'CSS !important override #' + idRes[k].id });
+            i = endL;
+            break;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function resolveNeuralSlices(plan, ctx, promptText) {
+    var rawRanges = []; // { file, start, end, priority, reason }
+    var isMulti = ctx.isMulti;
+    var defaultFile = ctx.primaryFile;
+    var symCache = Object.create(null);
+
+    function pushReq(file, s, e, priority, reason) {
+      var fc = getFileContentAndLines(file || defaultFile, isMulti);
+      if (!fc || !fc.lines.length) return;
+      var a = Math.max(1, Math.min(fc.lines.length, parseInt(s, 10) || 1));
+      var b = Math.max(a, Math.min(fc.lines.length, parseInt(e, 10) || a));
+      if (b - a + 1 > 210) b = a + 209;
+      rawRanges.push({ file: fc.path, start: a, end: b, priority: priority === 1 ? 1 : 2, reason: String(reason || '') });
+    }
+
+    function getSymsFor(fc) {
+      if (symCache[fc.path]) return symCache[fc.path];
+      var s = [];
+      try {
+        if (window.__v5Ctx && typeof window.__v5Ctx.extractSymbols === 'function') {
+          s = window.__v5Ctx.extractSymbols(fc.path, fc.text) || [];
+        }
+      } catch (e) {}
+      symCache[fc.path] = s;
+      return s;
+    }
+
+    var reqSlices = Array.isArray(plan && plan.slices) ? plan.slices : [];
+    for (var i = 0; i < reqSlices.length; i++) {
+      var item = reqSlices[i];
+      if (!item || typeof item !== 'object') continue;
+      var fp = cleanPath(item.file || defaultFile) || defaultFile;
+      var pri = (item.priority === 1 || item.priority === '1') ? 1 : 2;
+      var rsn = String(item.reason || item.symbol || item.grep || 'neural target');
+      var fc = getFileContentAndLines(fp, isMulti);
+      var addedAny = false;
+
+      if (fc && item.start && item.end && parseInt(item.start, 10) > 0) {
+        var sNum = Math.max(1, parseInt(item.start, 10) - 4);
+        var eNum = Math.min(fc.lines.length, parseInt(item.end, 10) + 4);
+        pushReq(fc.path, sNum, eNum, pri, rsn);
+        addedAny = true;
+      }
+
+      if (fc && item.symbol && String(item.symbol).trim()) {
+        var want = String(item.symbol).trim().toLowerCase();
+        var bare = want.replace(/^[#.]/, '');
+        var syms = getSymsFor(fc);
+        var match = syms.find(function (x) { return x.name.toLowerCase() === want || x.name.toLowerCase() === bare || x.name.toLowerCase() === '#' + bare; })
+          || syms.find(function (x) { return x.name.toLowerCase().indexOf(bare) >= 0; });
+        if (match) {
+          pushReq(fc.path, Math.max(1, match.start - 3), Math.min(fc.lines.length, match.end + 4), pri, rsn);
+          addedAny = true;
+        }
+      }
+
+      if (item.grep && String(item.grep).trim()) {
+        var qLo = String(item.grep).trim().toLowerCase();
+        var targetFiles = fc ? [fc] : [];
+        if (!targetFiles.length && isMulti && window.__vfs) {
+          window.__vfs.getFilePaths().slice(0, 60).forEach(function (p) {
+            var x = getFileContentAndLines(p, true);
+            if (x) targetFiles.push(x);
+          });
+        }
+        var gCount = 0;
+        for (var tf = 0; tf < targetFiles.length && gCount < 3; tf++) {
+          var tfc = targetFiles[tf];
+          for (var li = 0; li < tfc.lines.length && gCount < 3; li++) {
+            if (tfc.lines[li].toLowerCase().indexOf(qLo) >= 0) {
+              pushReq(tfc.path, Math.max(1, li + 1 - 12), Math.min(tfc.lines.length, li + 1 + 18), pri, 'grep:' + item.grep);
+              gCount++;
+              addedAny = true;
+              li += 18;
+            }
+          }
+        }
+      }
+
+      if (!addedAny && fc && item.symbol) {
+        var symLo = String(item.symbol).trim().toLowerCase();
+        for (var si = 0; si < fc.lines.length; si++) {
+          if (fc.lines[si].toLowerCase().indexOf(symLo) >= 0) {
+            pushReq(fc.path, Math.max(1, si + 1 - 10), Math.min(fc.lines.length, si + 1 + 24), pri, rsn);
+            break;
+          }
+        }
+      }
+    }
+
+    // Merge user-added manual extra slices from preview modal
+    st.extraSpecs.forEach(function (ex) {
+      pushReq(ex.file, ex.start, ex.end, 1, ex.reason || 'manual slice');
+    });
+
+    // Always include Lightshot exact ranges + runtime error lines
+    var ls = getLightshot();
+    if (ls && Array.isArray(ls.localRanges)) {
+      ls.localRanges.forEach(function (rg) {
+        pushReq(defaultFile, rg.start, rg.end, 1, rg.reason || 'Lightshot UI target');
+      });
+    }
+    getPreviewRuntimeErrors().forEach(function (er) {
+      if (er && er.l > 0) pushReq(defaultFile, er.l - 12, er.l + 18, 1, 'runtime error L' + er.l);
+    });
+
+    // Single-HTML late !important CSS override protection
+    if (!isMulti) {
+      var singleFc = getFileContentAndLines(defaultFile, false);
+      if (singleFc) {
+        var idHits = (String((plan && plan.intent) || '') + ' ' + String(promptText || '')).match(/#[A-Za-z_][\w-]*/g) || [];
+        var uniqueIds = idHits.map(function (x) { return x.slice(1); }).filter(function (v, idx, a) { return a.indexOf(v) === idx; }).slice(0, 6);
+        if (uniqueIds.length) {
+          findLateCssOverrides(singleFc.lines, uniqueIds).forEach(function (ov) {
+            pushReq(singleFc.path, ov.start, ov.end, 2, ov.reason);
+          });
+        }
+      }
+    }
+
+    // Fallback safety: if 0 ranges resolved, use keyword grep + NEIL slices
+    if (!rawRanges.length) {
+      var kws = extractPromptKeywords(promptText + ' ' + ((plan && plan.intent) || ''));
+      var defFc = getFileContentAndLines(defaultFile, isMulti);
+      if (defFc) {
+        for (var kw = 0; kw < kws.length && rawRanges.length < 4; kw++) {
+          for (var lj = 0; lj < defFc.lines.length; lj++) {
+            if (defFc.lines[lj].toLowerCase().indexOf(kws[kw]) >= 0) {
+              pushReq(defFc.path, lj + 1 - 12, lj + 1 + 22, 1, 'keyword:' + kws[kw]);
+              break;
+            }
+          }
+        }
+        if (!rawRanges.length) pushReq(defFc.path, 1, Math.min(defFc.lines.length, 140), 1, 'file head');
+      }
+    }
+
+    // Group & merge overlapping/adjacent ranges per file
+    var byFile = Object.create(null);
+    rawRanges.forEach(function (r) {
+      if (!byFile[r.file]) byFile[r.file] = [];
+      byFile[r.file].push(r);
+    });
+
+    var mergedAll = [];
+    Object.keys(byFile).forEach(function (fp) {
+      var arr = byFile[fp].sort(function (a, b) { return a.start - b.start; });
+      var out = [];
+      for (var i = 0; i < arr.length; i++) {
+        var cur = arr[i];
+        if (!out.length || cur.start > out[out.length - 1].end + 6) {
+          out.push({ file: fp, start: cur.start, end: cur.end, priority: cur.priority, reasons: cur.reason ? [cur.reason] : [] });
+        } else {
+          var prev = out[out.length - 1];
+          prev.end = Math.max(prev.end, cur.end);
+          prev.priority = Math.min(prev.priority, cur.priority);
+          if (cur.reason && prev.reasons.indexOf(cur.reason) < 0) prev.reasons.push(cur.reason);
+        }
+      }
+      out.forEach(function (m) { mergedAll.push(m); });
+    });
+
+    // Respect user-dropped slices from #neilStrip / preview modal
+    mergedAll = mergedAll.filter(function (m) {
+      return !st.removedKeys[m.file + ':' + m.start + '-' + m.end];
+    });
+
+    // Prioritize P1 before P2, then enforce line & char budgets
+    mergedAll.sort(function (a, b) {
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      if (a.file !== b.file) return a.file < b.file ? -1 : 1;
+      return a.start - b.start;
+    });
+
+    var maxLines = cfg.maxLines || 550;
+    var maxChars = isMulti ? 30000 : 24000;
+    var usedLines = 0, usedChars = 0;
+    var finalSlices = [];
+
+    for (var k = 0; k < mergedAll.length; k++) {
+      var rg = mergedAll[k];
+      var fObj = getFileContentAndLines(rg.file, isMulti);
+      if (!fObj) continue;
+      var len = rg.end - rg.start + 1;
+      var sliceEnd = rg.end;
+      if (usedLines + len > maxLines) {
+        var rem = maxLines - usedLines;
+        if (rem < 18) continue;
+        sliceEnd = rg.start + rem - 1;
+        len = sliceEnd - rg.start + 1;
+      }
+      var text = fObj.lines.slice(rg.start - 1, sliceEnd).join('\n');
+      if (usedChars > 0 && usedChars + text.length > maxChars) continue;
+      usedLines += len;
+      usedChars += text.length;
+      finalSlices.push({
+        file: rg.file,
+        startLine: rg.start,
+        endLine: sliceEnd,
+        totalFileLines: fObj.lines.length,
+        priority: rg.priority,
+        reason: rg.reasons.slice(0, 3).join('; '),
+        text: text
+      });
+    }
+
+    // Re-sort final slices cleanly by file & line order for readability
+    finalSlices.sort(function (a, b) {
+      if (a.file !== b.file) return a.file < b.file ? -1 : 1;
+      return a.startLine - b.startLine;
+    });
+
+    return { slices: finalSlices, totalLines: usedLines, totalChars: usedChars };
+  }
+
+  function buildOneShotPayload(promptText, plan, sliceBundle, ctx) {
+    var slices = sliceBundle.slices;
+    var intent = (plan && plan.intent) ? String(plan.intent).trim() : promptText;
+    var rootCause = (plan && plan.root_cause) ? String(plan.root_cause).trim() : '';
+    var steps = Array.isArray(plan && plan.steps) ? plan.steps.filter(Boolean) : [];
+    var preserve = Array.isArray(plan && plan.preserve) ? plan.preserve.filter(Boolean) : [];
+    var ls = getLightshot();
+    var errs = getPreviewRuntimeErrors();
+
+    var fileHeader = ctx.isMulti
+      ? ('Repo: ' + ctx.repo + ' (MULTI-FILE) | Sliced files: ' + slices.map(function (s) { return s.file; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(', '))
+      : ('Repo: ' + ctx.repo + ' | File: ' + ctx.primaryFile + ' (' + (slices[0] ? slices[0].totalFileLines : getRawSource().split('\n').length) + 'L)');
+
+    var specLines = [
+      '=== NEURAL TASK SPEC (1-SHOT INTENT) ===',
+      'INTENT: ' + intent
+    ];
+    if (rootCause) specLines.push('TARGET / CAUSE CHAIN: ' + rootCause);
+    if (steps.length) {
+      specLines.push('EXECUTION PLAN:\n' + steps.map(function (s, i) { return (i + 1) + '. ' + s; }).join('\n'));
+    }
+    if (preserve.length) {
+      specLines.push('PRESERVE:\n' + preserve.map(function (p) { return '- ' + p; }).join('\n'));
+    }
+    specLines.push('ORIGINAL HUMAN PROMPT: ' + promptText);
+
+    var rulesLines = [
+      '=== MANDATORY ONE-SHOT PATCH RULES ===',
+      'ALL required verbatim code slices for this change are ALREADY ATTACHED BELOW.',
+      '1. Deliver the COMPLETE patch in THIS SINGLE RESPONSE. DO NOT ask for more parts or emit ' + TOK_PULL + ' unless a specific symbol/line required for a unique OLD match is genuinely absent below.',
+      '2. Output ONE fenced code block containing exact find-and-replace blocks:',
+      '==== FILE: ' + (slices[0] ? slices[0].file : ctx.primaryFile) + ' ====',
+      '<exact unique OLD lines copied verbatim from VERIFIED SOURCE SLICES (2-5 surrounding context lines)>',
+      TOK_SPLIT,
+      '<NEW lines>',
+      '3. Separate multiple edits with ' + TOK_BLOCK + ' on its own line. Use ==== FILE: path (CREATE) ==== or (DELETE) when creating/deleting files.',
+      '4. Use var instead of const/let inside re-executed blocks; never leave brackets/parens/tags unclosed.',
+      '5. Immediately after the closing triple-backtick fence, output ONLY ' + TOK_END_PATCH + ' on its own line.',
+      '6. Output ONLY the code block + ' + TOK_END_PATCH + ' (plus at most one short plain sentence before the block naming the confirmed cause).',
+      '(Emergency fallback ONLY if critical lines are missing: reply ONLY with ' + TOK_PULL + ' ... ' + TOK_END_PULL + ' in a fenced code block, or end with ' + TOK_NEED_USER + ' if truly ambiguous.)'
+    ];
+
+    var extraBlocks = [];
+    if (ls && ls.visualReport) {
+      extraBlocks.push('=== LIGHTSHOT VISUAL UI TARGET ===\n' + ls.visualReport);
+    }
+    if (errs.length) {
+      extraBlocks.push('=== RUNTIME ERRORS ===\n' + errs.map(function (e) { return e.m + (e.l ? ' @L' + e.l : ''); }).join('\n'));
+    }
+
+    var sliceBlocks = slices.map(function (sl) {
+      return '==== SLICE: ' + sl.file + ' (L' + sl.startLine + '-L' + sl.endLine + ' / ' + sl.totalFileLines + 'L | P' + sl.priority + (sl.reason ? (': ' + sl.reason) : '') + ') ====\n' + sl.text;
+    });
+
+    var sections = [
+      'ONE-SHOT NEURAL PATCH PAYLOAD \u2014 ' + fileHeader + ' | Slices: ' + slices.length + ' (' + sliceBundle.totalLines + 'L)',
+      specLines.join('\n'),
+      rulesLines.join('\n')
+    ];
+    if (extraBlocks.length) sections.push(extraBlocks.join('\n\n'));
+    sections.push('=== VERIFIED SOURCE SLICES (EXACT VERBATIM FILE LINES) ===\n' + (sliceBlocks.length ? sliceBlocks.join('\n\n') : '(no slices extracted)'));
+
+    var payload = sections.join('\n\n');
+    return {
+      payload: payload,
+      tokenEst: Math.ceil(payload.length / 4),
+      totalLines: sliceBundle.totalLines,
+      slices: slices
+    };
+  }
+
+  function rebuildFromCurrentPlan() {
+    if (!st.compiled) return;
+    var c = st.compiled;
+    var bundle = resolveNeuralSlices(c.plan, { isMulti: c.isMulti, primaryFile: c.primaryFile, repo: c.repo }, st.lastPrompt);
+    var built = buildOneShotPayload(st.lastPrompt, c.plan, bundle, { isMulti: c.isMulti, primaryFile: c.primaryFile, repo: c.repo });
+    c.slices = built.slices;
+    c.payload = built.payload;
+    c.tokenEst = built.tokenEst;
+    c.totalLines = built.totalLines;
+    st.lastSig = computeSig(st.lastPrompt);
+    paintBtn('GREEN', '1-SHOT READY (' + c.slices.length + ' slices, ' + c.totalLines + 'L, ~' + c.tokenEst + ' tok): ' + (c.plan.intent || ''));
+    renderStrip(false);
+  }
+
+  // ── Main Compile Orchestrator ───────────────────────────────────────────
+  function cancelPending() {
+    if (st.debounceTimer) { clearTimeout(st.debounceTimer); st.debounceTimer = 0; }
+    if (st.abortCtrl) { try { st.abortCtrl.abort(); } catch (e) {} st.abortCtrl = null; }
+  }
+
+  async function runCompileNow(force) {
+    cancelPending();
+    if (!hasKeys()) {
+      renderStrip(false);
+      return null;
+    }
+    if (!cfg.enabled) {
+      paintBtn('GRAY', 'Gemini Neural OFF (right-click \u25B2 to enable)');
+      renderStrip(false);
+      return null;
+    }
+
+    var inp = getInput();
+    var promptText = inp ? inp.value.trim() : '';
+    var ls = getLightshot();
+
+    if (!promptText && !ls) {
+      st.compiled = null;
+      st.lastSig = '';
+      st.reason = 'Empty prompt';
+      paintBtn('RED', 'Type a messy prompt or mark UI (\uD83C\uDF43) for 1-shot slicing');
+      renderStrip(false);
+      return null;
+    }
+
+    if (isNativePassthrough(promptText)) {
+      paintBtn('RED', 'Native mode (@tag or =>)');
+      renderStrip(false);
+      return null;
+    }
+
+    var sig = computeSig(promptText);
+    if (!force && st.mode === 'GREEN' && st.compiled && st.lastSig === sig) {
+      return st.compiled;
+    }
+
+    var myJob = ++st.jobId;
+    var ctrl = new AbortController();
+    st.abortCtrl = ctrl;
+    st.lastPrompt = promptText;
+    st.reason = 'Translating to Neural & slicing\u2026';
+    paintBtn('YELLOW', 'Gemini 1-Shot Neural compiling\u2026', 'ng-working');
+    renderStrip(false);
+
+    var t0 = Date.now();
+    var runPromise = (async function () {
+      try {
+        var atlas = buildAtlasForGemini(promptText);
+        var res = await callGeminiOneShot(promptText, atlas, ctrl.signal);
+        if (myJob !== st.jobId) return null;
+
+        var bundle = resolveNeuralSlices(res.plan, atlas, promptText);
+        var built = buildOneShotPayload(promptText, res.plan, bundle, atlas);
+        var elapsed = Date.now() - t0;
+
+        st.compiled = {
+          plan: res.plan,
+          slices: built.slices,
+          payload: built.payload,
+          tokenEst: built.tokenEst,
+          totalLines: built.totalLines,
+          ms: elapsed,
+          model: res.model,
+          keyNum: res.keyNum,
+          repo: atlas.repo,
+          isMulti: atlas.isMulti,
+          primaryFile: atlas.primaryFile
+        };
+        st.lastSig = computeSig(promptText);
+        st.reason = '1-Shot Ready (' + elapsed + 'ms)';
+
+        cfg.history.push({
+          ts: Date.now(),
+          repo: atlas.repo,
+          raw: promptText.slice(0, 180),
+          intent: String((res.plan && res.plan.intent) || '').slice(0, 200),
+          slices: built.slices.map(function (s) { return { file: s.file, start: s.startLine, end: s.endLine }; }),
+          tokens: built.tokenEst,
+          ms: elapsed,
+          hitRate: null
+        });
+        saveCfg();
+
+        paintBtn('GREEN', '1-SHOT READY (' + built.slices.length + ' slices, ' + built.totalLines + 'L, ~' + built.tokenEst + ' tok, ' + elapsed + 'ms): ' + ((res.plan && res.plan.intent) || ''));
+        renderStrip(false);
+        return st.compiled;
+      } catch (err) {
+        if (ctrl.signal.aborted || myJob !== st.jobId) return null;
+        st.compiled = null;
+        st.reason = (err && err.message) ? err.message : String(err);
+        paintBtn('RED', 'Gemini Neural Error: ' + st.reason);
+        renderStrip(false);
+        return null;
+      } finally {
+        if (st.abortCtrl === ctrl) st.abortCtrl = null;
+        if (st.inFlightPromise === runPromise) st.inFlightPromise = null;
+      }
+    })();
+
+    st.inFlightPromise = runPromise;
+    return runPromise;
+  }
+
+  function scheduleCompile(delayMs) {
+    if (!hasKeys()) {
+      renderStrip(false);
+      return;
+    }
+    if (!cfg.enabled) {
+      paintBtn('GRAY', 'Gemini Neural OFF (right-click \u25B2 to enable)');
+      renderStrip(false);
+      return;
+    }
+
+    var inp = getInput();
+    var promptText = inp ? inp.value.trim() : '';
+    var ls = getLightshot();
+
+    if (!promptText && !ls) {
+      cancelPending();
+      st.jobId++;
+      st.compiled = null;
+      st.lastSig = '';
+      st.reason = 'Empty prompt';
+      paintBtn('RED', 'Type a messy prompt or mark UI (\uD83C\uDF43) for 1-shot slicing');
+      renderStrip(false);
+      return;
+    }
+
+    if (isNativePassthrough(promptText)) {
+      cancelPending();
+      st.jobId++;
+      paintBtn('RED', 'Native mode (@tag or =>)');
+      renderStrip(false);
+      return;
+    }
+
+    if (promptText.toLowerCase() === '@keys') {
+      cancelPending();
+      paintBtn('GREEN', 'Press \u25B2 or Enter to open Gemini Key Manager');
+      return;
+    }
+
+    cancelPending();
+    var myJob = ++st.jobId;
+    st.reason = 'Typing\u2026 (press Enter or pause to slice)';
+    paintBtn('YELLOW', 'Waiting for typing to finish\u2026', 'ng-typing');
+    renderStrip(false);
+
+    var wait = typeof delayMs === 'number' ? delayMs : DEBOUNCE_MS;
+    st.debounceTimer = setTimeout(function () {
+      if (myJob !== st.jobId) return;
+      runCompileNow(false);
+    }, wait);
+  }
+
+  async function deliverOneShot(compiled, rawPrompt) {
+    if (!compiled || !compiled.payload) return false;
+    if (window.__v5Ctx && typeof window.__v5Ctx.registerSentSlices === 'function') {
+      try { window.__v5Ctx.registerSentSlices(compiled.slices, 'gn-1shot'); } catch (e) {}
+    }
+    var payload = compiled.payload;
+    if (payload.slice(-3) !== PAYLOAD_SIG) payload += PAYLOAD_SIG;
+
+    try {
+      window.isInternalCopy = true;
+      window.lastClip = payload;
+      var sent = window.__extSend ? window.__extSend(payload) : false;
+      try {
+        await window.__copyText(payload);
+      } catch (cwErr) {
+        if (!sent && !(window.__extCopy && window.__extCopy(payload))) throw cwErr;
+      }
+      window._payloadSeq = (window._payloadSeq || 0) + 1;
+      setTimeout(function () { window.isInternalCopy = false; }, 1500);
+      if (window.__apMarkSeen) window.__apMarkSeen(payload);
+      var tokLbl = compiled.tokenEst >= 1000 ? ((compiled.tokenEst / 1000).toFixed(1) + 'k tok') : (compiled.tokenEst + ' tok');
+      var msg = '\uD83E\uDDE0 1-Shot Payload ' + (sent ? 'sent' : 'copied') + ' (' + compiled.slices.length + ' slices, ' + compiled.totalLines + 'L, ~' + tokLbl + ')';
+      if (window.__patchLoop) window.__patchLoop.start(28, msg, { phase: 'code' });
+      if (typeof window.toast === 'function') window.toast(msg, 3200);
+      var stL = document.getElementById('statusLeft');
+      if (stL) stL.textContent = msg;
+      if (window._autoArm) window._autoArm(rawPrompt);
+      return true;
+    } catch (err) {
+      window.isInternalCopy = false;
+      if (typeof window.toast === 'function') window.toast('\u274C Clipboard copy failed: ' + ((err && err.message) || err), 5000);
+      return false;
+    }
+  }
+
+  async function handlePayloadClick(e) {
+    var btn = e.target && e.target.closest ? e.target.closest('#payloadBtn') : null;
+    if (!btn) return;
+    if (st.longPressFired) {
+      st.longPressFired = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+
+    var inp = getInput();
+    var promptText = inp ? inp.value.trim() : '';
+    if (promptText.toLowerCase() === '@keys') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      inp.value = '';
+      openKeyModal();
+      return;
+    }
+
+    if (!hasKeys() || !cfg.enabled) return;
+    var ls = getLightshot();
+    if (e.shiftKey || isNativePassthrough(promptText) || (!promptText && !ls)) return;
+
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    var curSig = computeSig(promptText);
+    var result = null;
+    if (st.mode === 'GREEN' && st.compiled && st.lastSig === curSig) {
+      result = st.compiled;
+    } else if (st.inFlightPromise) {
+      result = await st.inFlightPromise;
+    } else {
+      result = await runCompileNow(false);
+    }
+
+    if (result && result.payload) {
+      await deliverOneShot(result, promptText);
+      return;
+    }
+
+    // Emergency fallback if Gemini failed (offline / all keys exhausted)
+    if (window.NEIL && typeof window.NEIL.compile === 'function') {
+      try {
+        var neilRes = window.NEIL.compile(promptText, { repo: getRepoName(), lightshot: ls, dryRun: false });
+        if (neilRes && neilRes.state === 'GREEN' && neilRes.payload) {
+          await deliverOneShot({ payload: neilRes.payload, slices: neilRes.slices || [], totalLines: 0, tokenEst: Math.ceil(neilRes.payload.length / 4) }, promptText);
+          if (typeof window.toast === 'function') window.toast('\u26A1 Gemini unavailable \u2014 used offline NEIL 1-shot fallback', 3500);
+          return;
+        }
+      } catch (ne) {}
+    }
+
+    if (typeof window.toast === 'function') {
+      window.toast('\u274C Gemini 1-Shot failed: ' + (st.reason || 'check API keys (\uD83D\uDD11)'), 4500);
+    }
+  }
+
+  function toggleEnabled(ev) {
+    if (!hasKeys()) return;
+    if (ev) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+    cfg.enabled = !cfg.enabled;
+    saveCfg();
+    cancelPending();
+    if (!cfg.enabled) {
+      paintBtn('GRAY', 'Gemini 1-Shot OFF (right-click \u25B2 to enable)');
+      renderStrip(false);
+      if (typeof window.toast === 'function') window.toast('\u26AA Gemini 1-Shot Neural OFF (native mode)', 2400);
+    } else {
+      if (typeof window.toast === 'function') window.toast('\uD83E\uDDE0 Gemini 1-Shot Neural ON', 2200);
+      scheduleCompile(0);
+    }
+  }
+
+  // ── Modals: Key Manager & 1-Shot Preview Inspector ──────────────────────
+  function buildModals() {
+    if (!document.getElementById('gnKeyModal')) {
+      var km = document.createElement('div');
+      km.id = 'gnKeyModal';
+      km.innerHTML =
+        '<div class="gn-box">' +
+          '<div class="gn-hd"><h4>\uD83D\uDD11 Gemini 1-Shot Neural Converter</h4><button type="button" class="gn-btn" id="gnKmClose">\u2715</button></div>' +
+          '<div class="gn-sub">Paste one or more Gemini API keys (one per line or comma-separated). Keys auto-rotate on 429/rate-limit. Stored locally in your browser.</div>' +
+          '<div><label class="gn-lbl">Gemini API Keys (multi-key rotation)</label><textarea id="gnKeysTa" class="gn-ta" placeholder="AIzaSy...\nAIzaSy..."></textarea></div>' +
+          '<div class="gn-row">' +
+            '<div><label class="gn-lbl">Model</label>' +
+              '<select id="gnModelSel" class="gn-sel">' +
+                '<option value="gemini-2.5-flash">gemini-2.5-flash (recommended)</option>' +
+                '<option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (fastest)</option>' +
+                '<option value="gemini-2.0-flash">gemini-2.0-flash (fallback)</option>' +
+                '<option value="gemini-2.5-pro">gemini-2.5-pro (deepest)</option>' +
+              '</select>' +
+            '</div>' +
+            '<div><label class="gn-lbl">Max Slice Lines Budget</label><input id="gnMaxLinesInp" class="gn-inp" type="number" min="200" max="1200" step="50" value="550"></div>' +
+          '</div>' +
+          '<div><label class="gn-lbl" id="gnRepoRuleLbl">Custom Neural Rules for this Repo (improves accuracy over time)</label><textarea id="gnRepoRuleTa" class="gn-ta" style="min-height:60px;" placeholder="e.g. Always include SIGPILL CSS at bottom of style when changing #controlBar..."></textarea></div>' +
+          '<div class="gn-stat" id="gnStatsBox"></div>' +
+          '<div class="gn-actions">' +
+            '<button type="button" class="gn-btn danger" id="gnClearKeysBtn">Clear Keys</button>' +
+            '<button type="button" class="gn-btn" id="gnTestKeyBtn">\u26A1 Test Key</button>' +
+            '<button type="button" class="gn-btn go" id="gnSaveKeysBtn">\u2713 Save & Activate</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(km);
+
+      km.addEventListener('click', function (ev) { if (ev.target === km) km.classList.remove('open'); });
+      km.querySelector('#gnKmClose').addEventListener('click', function () { km.classList.remove('open'); });
+      km.querySelector('#gnClearKeysBtn').addEventListener('click', function () {
+        cfg.keys = [];
+        keyRot.cooldown = Object.create(null);
+        saveCfg();
+        km.querySelector('#gnKeysTa').value = '';
+        st.compiled = null;
+        if (typeof window.toast === 'function') window.toast('Gemini keys cleared \u2014 offline NEIL active', 2500);
+        km.classList.remove('open');
+        if (window.__NEIL_CTRL) window.__NEIL_CTRL.scheduleCompile(0);
+        renderStrip(true);
+      });
+      km.querySelector('#gnSaveKeysBtn').addEventListener('click', function () {
+        var raw = km.querySelector('#gnKeysTa').value || '';
+        var parsedKeys = raw.split(/[\s,;]+/).map(function (s) { return s.trim(); }).filter(function (s) { return s.length >= 16; });
+        var uniq = parsedKeys.filter(function (k, i, a) { return a.indexOf(k) === i; });
+        cfg.keys = uniq;
+        cfg.enabled = true;
+        cfg.model = km.querySelector('#gnModelSel').value || 'gemini-2.5-flash';
+        cfg.maxLines = Math.max(200, Math.min(1200, parseInt(km.querySelector('#gnMaxLinesInp').value, 10) || 550));
+        var repo = getRepoName();
+        cfg.repoRules[repo] = (km.querySelector('#gnRepoRuleTa').value || '').trim();
+        keyRot.cooldown = Object.create(null);
+        saveCfg();
+        km.classList.remove('open');
+        if (typeof window.toast === 'function') {
+          window.toast(uniq.length ? ('\uD83E\uDDE0 Saved ' + uniq.length + ' Gemini key(s) \u2014 1-Shot Neural active!') : 'Saved (0 keys \u2014 offline NEIL active)', 2800);
+        }
+        if (uniq.length) scheduleCompile(0);
+        else if (window.__NEIL_CTRL) window.__NEIL_CTRL.scheduleCompile(0);
+      });
+      km.querySelector('#gnTestKeyBtn').addEventListener('click', async function () {
+        var raw = km.querySelector('#gnKeysTa').value || '';
+        var first = raw.split(/[\s,;]+/).map(function (s) { return s.trim(); }).filter(function (s) { return s.length >= 16; })[0];
+        if (!first) { if (typeof window.toast === 'function') window.toast('\u26A0 Paste a Gemini API key first', 2500); return; }
+        var mdl = km.querySelector('#gnModelSel').value || 'gemini-2.5-flash';
+        var statsEl = km.querySelector('#gnStatsBox');
+        statsEl.textContent = 'Testing ' + mdl + '\u2026';
+        try {
+          var r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mdl) + ':generateContent?key=' + encodeURIComponent(first), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply ONLY with {"ok":true}' }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 32 } })
+          });
+          var d = await r.json().catch(function () { return {}; });
+          if (r.ok) statsEl.textContent = '\u2705 Key works with ' + mdl + '! Click "Save & Activate".';
+          else statsEl.textContent = '\u274C Error (' + r.status + '): ' + ((d.error && d.error.message) || 'Failed');
+        } catch (te) {
+          statsEl.textContent = '\u274C Network error: ' + te.message;
+        }
+      });
+    }
+
+    if (!document.getElementById('gnPreviewModal')) {
+      var pm = document.createElement('div');
+      pm.id = 'gnPreviewModal';
+      pm.innerHTML =
+        '<div class="gn-box">' +
+          '<div class="gn-hd"><h4 id="gnPrevTitle">\uD83E\uDDE0 1-Shot Neural Payload Inspector</h4><button type="button" class="gn-btn" id="gnPmClose">\u2715</button></div>' +
+          '<div><label class="gn-lbl">Translated Neural Intent (editable before copy)</label><textarea id="gnPrevIntent" class="gn-ta" style="min-height:58px;"></textarea></div>' +
+          '<div><label class="gn-lbl">Selected Verbatim Slices</label><div id="gnPrevSlices" style="display:flex;flex-direction:column;gap:6px;"></div></div>' +
+          '<div class="gn-row">' +
+            '<input id="gnAddSliceInp" class="gn-inp" placeholder="Add slice: 120-180 or path/file.kt:40-90">' +
+            '<button type="button" class="gn-btn" id="gnAddSliceBtn" style="flex:0 0 auto;">+ Add Slice</button>' +
+          '</div>' +
+          '<div><label class="gn-lbl">Final Payload Preview</label><pre id="gnPrevCode" class="gn-pre"></pre></div>' +
+          '<div class="gn-actions">' +
+            '<button type="button" class="gn-btn" id="gnPrevReslice">\u21BB Re-Slice via Gemini</button>' +
+            '<button type="button" class="gn-btn go" id="gnPrevCopy">\uD83D\uDCCB Copy 1-Shot Payload</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(pm);
+
+      pm.addEventListener('click', function (ev) { if (ev.target === pm) pm.classList.remove('open'); });
+      pm.querySelector('#gnPmClose').addEventListener('click', function () { pm.classList.remove('open'); });
+      pm.querySelector('#gnPrevIntent').addEventListener('input', function (ev) {
+        if (!st.compiled || !st.compiled.plan) return;
+        st.compiled.plan.intent = ev.target.value;
+        rebuildFromCurrentPlan();
+        pm.querySelector('#gnPrevCode').textContent = st.compiled.payload.slice(0, 6000);
+      });
+      pm.querySelector('#gnAddSliceBtn').addEventListener('click', function () {
+        var val = (pm.querySelector('#gnAddSliceInp').value || '').trim();
+        var m = /^(?:([^:\s]+):)?(\d+)(?:-(\d+))?$/.exec(val);
+        if (!m) { if (typeof window.toast === 'function') window.toast('Format: 120-180 or file.js:40-90', 2600); return; }
+        var fp = cleanPath(m[1] || getPrimaryFile()) || getPrimaryFile();
+        var s1 = parseInt(m[2], 10);
+        var s2 = m[3] ? parseInt(m[3], 10) : (s1 + 40);
+        st.extraSpecs.push({ file: fp, start: s1, end: s2, reason: 'manual' });
+        pm.querySelector('#gnAddSliceInp').value = '';
+        rebuildFromCurrentPlan();
+        openPreviewModal();
+      });
+      pm.querySelector('#gnPrevReslice').addEventListener('click', async function () {
+        pm.classList.remove('open');
+        st.removedKeys = Object.create(null);
+        await runCompileNow(true);
+      });
+      pm.querySelector('#gnPrevCopy').addEventListener('click', async function () {
+        pm.classList.remove('open');
+        if (st.compiled) await deliverOneShot(st.compiled, st.lastPrompt);
+      });
+    }
+  }
+
+  function openKeyModal() {
+    buildModals();
+    var km = document.getElementById('gnKeyModal');
+    km.querySelector('#gnKeysTa').value = cfg.keys.join('\n');
+    km.querySelector('#gnModelSel').value = cfg.model;
+    km.querySelector('#gnMaxLinesInp').value = String(cfg.maxLines || 550);
+    var repo = getRepoName();
+    km.querySelector('#gnRepoRuleLbl').textContent = 'Custom Neural Rules for ' + repo + ' (persisted per repo)';
+    km.querySelector('#gnRepoRuleTa').value = (cfg.repoRules && cfg.repoRules[repo]) || '';
+
+    var rated = cfg.history.filter(function (h) { return typeof h.hitRate === 'number'; });
+    var avgHit = rated.length ? Math.round(rated.reduce(function (a, b) { return a + b.hitRate; }, 0) / rated.length) : null;
+    km.querySelector('#gnStatsBox').textContent =
+      'Configured keys: ' + cfg.keys.length + ' | Compiles logged: ' + cfg.history.length +
+      (avgHit !== null ? (' | Avg 1-shot slice hit rate: ' + avgHit + '% (' + rated.length + ' patched)') : ' | Apply patches to track 1-shot slice hit rate automatically.');
+    km.classList.add('open');
+  }
+
+  function openPreviewModal() {
+    if (!st.compiled) return;
+    buildModals();
+    var pm = document.getElementById('gnPreviewModal');
+    var c = st.compiled;
+    pm.querySelector('#gnPrevTitle').textContent = '\uD83E\uDDE0 1-Shot Ready \u00B7 ' + c.model + ' \u00B7 ' + c.totalLines + 'L (~' + c.tokenEst + ' tok, ' + c.ms + 'ms)';
+    pm.querySelector('#gnPrevIntent').value = (c.plan && c.plan.intent) || '';
+    var list = pm.querySelector('#gnPrevSlices');
+    list.textContent = '';
+    c.slices.forEach(function (sl) {
+      var row = document.createElement('div');
+      row.className = 'gn-slice-item';
+      var info = document.createElement('div');
+      info.innerHTML = '<strong>' + sl.file + ' : L' + sl.startLine + '-L' + sl.endLine + '</strong> (' + (sl.endLine - sl.startLine + 1) + 'L, P' + sl.priority + ')' +
+        '<div class="gn-sl-meta">' + (sl.reason || 'target slice') + '</div>';
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'gn-slice-del';
+      del.textContent = 'Drop';
+      del.addEventListener('click', function () {
+        st.removedKeys[sl.file + ':' + sl.startLine + '-' + sl.endLine] = 1;
+        rebuildFromCurrentPlan();
+        openPreviewModal();
+      });
+      row.appendChild(info);
+      row.appendChild(del);
+      list.appendChild(row);
+    });
+    pm.querySelector('#gnPrevCode').textContent = c.payload.slice(0, 6000) + (c.payload.length > 6000 ? '\n... (' + c.payload.length + ' chars total)' : '');
+    pm.classList.add('open');
+  }
+
+  // ── Post-Patch Hit-Rate Learning Hook ───────────────────────────────────
+  function recordHitRate(fileChangedMap) {
+    if (!cfg.history.length) return;
+    var last = cfg.history[cfg.history.length - 1];
+    if (!last || !Array.isArray(last.slices) || !last.slices.length) return;
+    var totalChanged = 0, covered = 0;
+    Object.keys(fileChangedMap).forEach(function (fp) {
+      var lines = fileChangedMap[fp] || [];
+      lines.forEach(function (ln) {
+        totalChanged++;
+        var hit = last.slices.some(function (s) { return s.file === fp && ln >= s.start - 5 && ln <= s.end + 5; });
+        if (hit) covered++;
+      });
+    });
+    if (totalChanged > 0) {
+      last.hitRate = Math.round((covered / totalChanged) * 100);
+      saveCfg();
+    }
+  }
+
+  function diffLinesSimple(aStr, bStr) {
+    var a = String(aStr || '').replace(/\r\n/g, '\n').split('\n');
+    var b = String(bStr || '').replace(/\r\n/g, '\n').split('\n');
+    var out = [], maxL = Math.max(a.length, b.length);
+    for (var i = 0; i < maxL && out.length < 50; i++) {
+      if (a[i] !== b[i]) out.push(i + 1);
+    }
+    return out;
+  }
+
+  // ── Lifecycle Binding ───────────────────────────────────────────────────
+  function installHooks() {
+    buildModals();
+
+    // Capture-phase on window runs BEFORE #payloadBtn listeners
+    window.addEventListener('click', handlePayloadClick, true);
+    window.addEventListener('contextmenu', function (e) {
+      if (e.target && e.target.closest && e.target.closest('#payloadBtn')) toggleEnabled(e);
+    }, true);
+
+    window.addEventListener('pointerdown', function (e) {
+      if (!hasKeys() || !e.target || !e.target.closest || !e.target.closest('#payloadBtn')) return;
+      if (e.pointerType !== 'touch') return;
+      clearTimeout(st.longPressTimer);
+      st.longPressFired = false;
+      st.longPressTimer = setTimeout(function () {
+        st.longPressFired = true;
+        toggleEnabled(null);
+      }, 600);
+    }, true);
+    window.addEventListener('pointerup', function () { clearTimeout(st.longPressTimer); }, true);
+    window.addEventListener('pointercancel', function () { clearTimeout(st.longPressTimer); }, true);
+
+    // Keyboard shortcut: Alt+K opens Gemini Key & Neural Settings
+    document.addEventListener('keydown', function (e) {
+      if (e.altKey && e.key && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openKeyModal();
+      }
+    });
+
+    var inp = getInput();
+    if (inp && !inp.__gnBound) {
+      inp.__gnBound = true;
+      inp.addEventListener('input', function () {
+        st.removedKeys = Object.create(null);
+        st.extraSpecs = [];
+        if (hasKeys()) scheduleCompile(DEBOUNCE_MS);
+        else setTimeout(function () { renderStrip(true); }, 30);
+      }, true);
+      inp.addEventListener('focus', function () {
+        renderStrip(true);
+      });
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          var v = (inp.value || '').trim();
+          if (v.toLowerCase() === '@keys') {
+            e.preventDefault();
+            inp.value = '';
+            openKeyModal();
+            return;
+          }
+          if (hasKeys() && cfg.enabled && v && !isNativePassthrough(v)) {
+            e.preventDefault();
+            if (st.mode === 'GREEN' && st.compiled && st.lastSig === computeSig(v)) {
+              deliverOneShot(st.compiled, v);
+            } else {
+              runCompileNow(false);
+            }
+          }
+        }
+      });
+    }
+
+    // Add quick Gemini Key button inside GitHub Settings panel too
+    var ghActions = document.querySelector('#ghConfigPanel .gh-actions');
+    if (ghActions && !document.getElementById('gnGhPanelBtn')) {
+      var gb = document.createElement('button');
+      gb.id = 'gnGhPanelBtn';
+      gb.type = 'button';
+      gb.className = 'gh-btn';
+      gb.textContent = '\uD83D\uDD11 Gemini Keys';
+      gb.addEventListener('click', function () { openKeyModal(); });
+      ghActions.insertBefore(gb, ghActions.firstChild);
+    }
+
+    // Hook Lightshot marks change
+    if (window.__NEIL_CTRL && typeof window.__NEIL_CTRL.onMarksChanged === 'function' && !window.__NEIL_CTRL.__gnMarksWrapped) {
+      var origMarks = window.__NEIL_CTRL.onMarksChanged;
+      window.__NEIL_CTRL.onMarksChanged = function () {
+        if (hasKeys() && cfg.enabled) { scheduleCompile(120); return; }
+        return origMarks.apply(this, arguments);
+      };
+      window.__NEIL_CTRL.__gnMarksWrapped = true;
+    }
+
+    // Hook repo sync to clear stale compile state
+    if (typeof window.ghSyncFromRepo === 'function' && !window.ghSyncFromRepo.__gnWrapped) {
+      var origSync = window.ghSyncFromRepo;
+      window.ghSyncFromRepo = async function () {
+        st.compiled = null;
+        st.removedKeys = Object.create(null);
+        st.extraSpecs = [];
+        var r = await origSync.apply(this, arguments);
+        if (hasKeys() && cfg.enabled) scheduleCompile(120);
+        return r;
+      };
+      window.ghSyncFromRepo.__gnWrapped = true;
+    }
+
+    // Hook patch applications for hit-rate tracking
+    if (typeof window.autoLockAndApply === 'function' && !window.autoLockAndApply.__gnWrapped) {
+      var origApply = window.autoLockAndApply;
+      window.autoLockAndApply = async function () {
+        var before = getRawSource();
+        var ok = await origApply.apply(this, arguments);
+        if (ok && hasKeys()) {
+          var map = Object.create(null);
+          map[getPrimaryFile()] = diffLinesSimple(before, getRawSource());
+          recordHitRate(map);
+          st.compiled = null;
+          if (cfg.enabled) scheduleCompile(200);
+        }
+        return ok;
+      };
+      window.autoLockAndApply.__gnWrapped = true;
+    }
+
+    if (window.__multiPatch && typeof window.__multiPatch.commitStagedToVfs === 'function' && !window.__multiPatch.__gnWrapped) {
+      var origCommit = window.__multiPatch.commitStagedToVfs;
+      window.__multiPatch.commitStagedToVfs = function (dryResult) {
+        var r = origCommit.apply(this, arguments);
+        if (hasKeys() && dryResult && dryResult.staged) {
+          var map = Object.create(null);
+          Object.keys(dryResult.staged).forEach(function (fp) {
+            var s = dryResult.staged[fp];
+            if (s && !s.deleted) map[fp] = diffLinesSimple(s.original, s.content);
+          });
+          recordHitRate(map);
+          st.compiled = null;
+          if (cfg.enabled) scheduleCompile(200);
+        }
+        return r;
+      };
+      window.__multiPatch.__gnWrapped = true;
+    }
+
+    // Initial paint
+    if (hasKeys()) {
+      if (cfg.enabled) paintBtn('RED', 'Gemini 1-Shot Neural ready (' + cfg.keys.length + ' key(s)) \u2014 type a prompt');
+      else paintBtn('GRAY', 'Gemini 1-Shot OFF (right-click \u25B2 to enable)');
+    }
+  }
+
+  window.__GN = {
+    isEnabled: isEnabled,
+    hasKeys: hasKeys,
+    openKeys: openKeyModal,
+    openPreview: openPreviewModal,
+    compileNow: function (force) { return runCompileNow(!!force); },
+    getState: function () {
+      return {
+        enabled: cfg.enabled,
+        keyCount: cfg.keys.length,
+        model: cfg.model,
+        mode: st.mode,
+        reason: st.reason,
+        compiled: st.compiled
+      };
+    }
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', installHooks);
+  else installHooks();
+})();
+</script>
+<!-- CMP_GEMINI_NEURAL_END -->
 </body>
 </html>
