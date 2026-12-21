@@ -6065,6 +6065,695 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     }
 </script>
 
+<!-- CMP_VFS_START -->
+<script id="cmp-vfs-core">
+(function () {
+  'use strict';
+
+  var DB_NAME = 'cmp_vfs_sha_cache_v1';
+  var DB_STORE = 'blobs';
+  var MAX_EAGER_BYTES = 450000;
+  var FETCH_CONCURRENCY = 8;
+
+  var IGNORE_DIR_RE = /(?:^|\/)(?:node_modules|\.git|build|\.gradle|dist|\.idea|\.next|__pycache__|target)\//i;
+  var IGNORE_EXT_RE = /\.(?:tflite|jks|keystore|jar|apk|aab|so|png|jpe?g|webp|ico|gif|bmp|pdf|zip|gz|tar|7z|mp3|wav|ogg|mp4|webm|ttf|otf|woff2?|bin|class|dex|aar|bak|log|pyc|exe|dll)$/i;
+  var IGNORE_NAME_RE = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*_dump\.txt|dump\.txt)$/i;
+
+  var memCache = Object.create(null);
+  var dbPromise = null;
+
+  function openDb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise(function (resolve) {
+      if (!window.indexedDB) { resolve(null); return; }
+      try {
+        var req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = function (ev) {
+          var db = ev.target.result;
+          if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
+        };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+    return dbPromise;
+  }
+
+  async function cacheGet(sha) {
+    if (!sha) return null;
+    if (memCache[sha]) return memCache[sha];
+    var db = await openDb();
+    if (!db) return null;
+    return new Promise(function (resolve) {
+      try {
+        var tx = db.transaction(DB_STORE, 'readonly');
+        var req = tx.objectStore(DB_STORE).get(sha);
+        req.onsuccess = function () {
+          if (req.result) memCache[sha] = req.result;
+          resolve(req.result || null);
+        };
+        req.onerror = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  async function cachePut(sha, entry) {
+    if (!sha || !entry) return;
+    memCache[sha] = entry;
+    var db = await openDb();
+    if (!db) return;
+    return new Promise(function (resolve) {
+      try {
+        var tx = db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).put(entry, sha);
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { resolve(); };
+      } catch (e) { resolve(); }
+    });
+  }
+
+  function normRepo(r) {
+    if (!r) return '';
+    return r.indexOf('/') === -1 ? ((window.ghUser || '888znq') + '/' + r) : r;
+  }
+
+  function cleanPath(p) {
+    return String(p || '').trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+  }
+
+  function isIgnoredPath(path, size) {
+    var p = cleanPath(path);
+    if (!p) return true;
+    if (IGNORE_DIR_RE.test(p)) return true;
+    if (IGNORE_EXT_RE.test(p)) return true;
+    if (IGNORE_NAME_RE.test(p)) return true;
+    if (typeof size === 'number' && size > MAX_EAGER_BYTES) return true;
+    return false;
+  }
+
+  function detectRepoType(allPaths, cleanPaths) {
+    var hasGradle = allPaths.some(function (p) { return /(^|\/)build\.gradle(\.kts)?$/i.test(p); });
+    var hasManifest = allPaths.some(function (p) { return /(^|\/)AndroidManifest\.xml$/i.test(p); });
+    if (hasGradle && hasManifest) return 'android-apk';
+
+    var hasPkg = allPaths.indexOf('package.json') >= 0;
+    var hasNodeServer = allPaths.some(function (p) { return /^(?:server|app|index)\.(?:js|ts|mjs|cjs)$/i.test(p); }) ||
+      allPaths.some(function (p) { return /^(?:src|public)\//i.test(p); });
+    if (hasPkg && hasNodeServer) return 'node-render';
+
+    var hasRootHtml = cleanPaths.indexOf('index.html') >= 0;
+    var codeFiles = cleanPaths.filter(function (p) { return /\.(?:html?|js|mjs|cjs|ts|tsx|jsx|css|kt|kts|java|py|go|rs)$/i.test(p); });
+    if (hasRootHtml && codeFiles.length <= 2) return 'single-html';
+
+    return 'generic-multi';
+  }
+
+  function pickDefaultActiveFile(adapter, cleanPaths) {
+    var pref = cleanPath(window.ghFilePath || 'index.html');
+    if (adapter === 'single-html') {
+      if (cleanPaths.indexOf(pref) >= 0) return pref;
+      if (cleanPaths.indexOf('index.html') >= 0) return 'index.html';
+    }
+    if (adapter === 'node-render') {
+      if (cleanPaths.indexOf('public/index.html') >= 0) return 'public/index.html';
+      if (cleanPaths.indexOf('server.js') >= 0) return 'server.js';
+    }
+    if (adapter === 'android-apk') {
+      var mainKt = cleanPaths.find(function (p) { return /MainActivity\.kt$/i.test(p); });
+      if (mainKt) return mainKt;
+      var firstKt = cleanPaths.find(function (p) { return /\.kt$/i.test(p); });
+      if (firstKt) return firstKt;
+    }
+    if (cleanPaths.indexOf('index.html') >= 0) return 'index.html';
+    var firstCode = cleanPaths.find(function (p) { return /\.(?:html?|js|ts|kt|java|css|json|xml|yml)$/i.test(p); });
+    return firstCode || cleanPaths[0] || '';
+  }
+
+  function extractFileSummary(path, content) {
+    var lines = String(content || '').replace(/\r\n/g, '\n').split('\n');
+    var ext = (path.split('.').pop() || '').toLowerCase();
+    var syms = [];
+    var seen = Object.create(null);
+
+    function add(tok) {
+      if (!tok || seen[tok] || syms.length >= 24) return;
+      seen[tok] = 1;
+      syms.push(tok);
+    }
+
+    if (ext === 'kt' || ext === 'kts' || ext === 'java') {
+      var ktRe = /^[ \t]*(?:(?:public|private|internal|protected|override|open|abstract|sealed|data|inline|suspend|companion)\s+)*(class|object|interface|fun)\s+([A-Za-z_][\w]*)/;
+      for (var i = 0; i < lines.length; i++) {
+        var km = ktRe.exec(lines[i]);
+        if (km) add(km[1] + ' ' + km[2] + ':' + (i + 1));
+      }
+    } else if (/^(?:js|mjs|cjs|ts|jsx|tsx)$/.test(ext)) {
+      var jsRe = /^[ \t]*(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function\s*\*?\s*([A-Za-z_$][\w$]*)|class\s+([A-Za-z_$][\w$]*)|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>))/;
+      var rtRe = /\b(?:app|router)\.(get|post|put|delete|patch)\s*\(\s*['"]([^'"]+)['"]/i;
+      for (var j = 0; j < lines.length; j++) {
+        var jm = jsRe.exec(lines[j]);
+        if (jm) add((jm[1] || jm[2] || jm[3]) + ':' + (j + 1));
+        var rm = rtRe.exec(lines[j]);
+        if (rm) add(rm[1].toUpperCase() + ' ' + rm[2] + ':' + (j + 1));
+      }
+    } else if (ext === 'xml') {
+      var xRe = /<(activity|service|receiver|provider|uses-permission)\b[^>]*android:name="([^"]+)"/;
+      for (var x = 0; x < lines.length; x++) {
+        var xm = xRe.exec(lines[x]);
+        if (xm) add(xm[1] + ':' + xm[2].split('.').pop() + ':' + (x + 1));
+      }
+    } else if (ext === 'html' || ext === 'htm') {
+      var idRe = /\bid=["']([A-Za-z_][\w-]*)["']/g;
+      for (var h = 0; h < lines.length && syms.length < 24; h++) {
+        idRe.lastIndex = 0;
+        var hm;
+        while ((hm = idRe.exec(lines[h])) && syms.length < 24) add('#' + hm[1] + ':' + (h + 1));
+      }
+    } else if (ext === 'yml' || ext === 'yaml') {
+      var yRe = /^[ \t]{0,4}([A-Za-z0-9_-]+):\s*$/;
+      for (var y = 0; y < lines.length; y++) {
+        var ym = yRe.exec(lines[y]);
+        if (ym) add(ym[1] + ':' + (y + 1));
+      }
+    } else if (ext === 'css') {
+      var cRe = /^[ \t]*([#.][A-Za-z_][\w-]*)[^{]*\{/;
+      for (var c = 0; c < lines.length; c++) {
+        var cm = cRe.exec(lines[c]);
+        if (cm) add(cm[1] + ':' + (c + 1));
+      }
+    } else if (ext === 'json') {
+      var nRe = /^[ \t]{0,4}"([A-Za-z0-9_$-]+)"\s*:/;
+      for (var n = 0; n < lines.length; n++) {
+        var nm = nRe.exec(lines[n]);
+        if (nm) add(nm[1] + ':' + (n + 1));
+      }
+    }
+
+    return {
+      lines: lines.length,
+      summary: path + ' (' + lines.length + 'L)' + (syms.length ? (' | ' + syms.join(', ')) : '')
+    };
+  }
+
+  function decodeBase64Utf8(b64) {
+    var bin = atob(String(b64 || '').replace(/\s/g, ''));
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+
+  function encodeUtf8Base64(str) {
+    var bytes = new TextEncoder().encode(String(str || ''));
+    var bin = '';
+    var chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  async function fetchBlobText(repo, sha) {
+    var cached = await cacheGet(sha);
+    if (cached && typeof cached.content === 'string') return { entry: cached, fromCache: true };
+
+    var res = await fetch('https://api.github.com/repos/' + repo + '/git/blobs/' + sha, {
+      headers: {
+        Authorization: 'token ' + window.ghToken,
+        Accept: 'application/vnd.github.raw+json'
+      }
+    });
+    if (!res.ok) throw new Error('Blob ' + sha.slice(0, 7) + ' HTTP ' + res.status);
+    var txt = await res.text();
+    try {
+      if (txt.charAt(0) === '{') {
+        var parsed = JSON.parse(txt);
+        if (parsed && parsed.encoding === 'base64' && typeof parsed.content === 'string') {
+          txt = decodeBase64Utf8(parsed.content);
+        }
+      }
+    } catch (e) {}
+    txt = txt.replace(/\r\n/g, '\n');
+    return { entry: { content: txt }, fromCache: false };
+  }
+
+  async function runPool(items, limit, worker) {
+    var idx = 0;
+    var runners = [];
+    var count = Math.min(limit, items.length);
+    for (var i = 0; i < count; i++) {
+      runners.push((async function () {
+        while (idx < items.length) {
+          var cur = items[idx++];
+          await worker(cur);
+        }
+      })());
+    }
+    await Promise.all(runners);
+  }
+
+  var vfs = {
+    repo: '',
+    branch: 'main',
+    headSha: '',
+    baseTreeSha: '',
+    adapter: 'single-html',
+    files: Object.create(null),
+    ignoredPaths: [],
+    activeFile: '',
+    totalBytes: 0,
+    stats: { totalTree: 0, loaded: 0, ignored: 0, cacheHits: 0, fetched: 0, syncMs: 0 },
+    undoStack: [],
+    redoStack: [],
+
+    isIgnoredPath: isIgnoredPath,
+    detectRepoType: detectRepoType,
+    extractFileSummary: extractFileSummary,
+
+    isMultiFile: function () {
+      return vfs.adapter !== 'single-html';
+    },
+
+    getFilePaths: function () {
+      return Object.keys(vfs.files).filter(function (p) { return !vfs.files[p].deleted; }).sort();
+    },
+
+    getDirtyPaths: function () {
+      return Object.keys(vfs.files).filter(function (p) {
+        var f = vfs.files[p];
+        return !!(f && (f.dirty || f.created || f.deleted));
+      }).sort();
+    },
+
+    syncMirrorFromSource: function () {
+      if (!vfs.activeFile || !vfs.files[vfs.activeFile]) return;
+      var f = vfs.files[vfs.activeFile];
+      if (typeof window.sourceContent === 'string' && f.content !== window.sourceContent) {
+        f.content = window.sourceContent;
+        f.dirty = (f.content !== f.original);
+        var info = extractFileSummary(vfs.activeFile, f.content);
+        f.lines = info.lines;
+        f.summary = info.summary;
+      }
+    },
+
+    setActiveFile: function (path, silent) {
+      var p = cleanPath(path);
+      if (!p || !vfs.files[p] || vfs.files[p].deleted) return false;
+      vfs.syncMirrorFromSource();
+      vfs.activeFile = p;
+      window.sourceContent = vfs.files[p].content;
+      if (typeof window.render === 'function') window.render(window.sourceContent);
+      if (!silent && typeof window.toast === 'function') {
+        window.toast('📄 Active: ' + p + ' (' + vfs.adapter + ')', 2000);
+      }
+      return true;
+    },
+
+    buildSkeleton: function (maxChars) {
+      var cap = maxChars || 32000;
+      var paths = vfs.getFilePaths();
+      var rows = ['REPO: ' + vfs.repo + ' | ADAPTER: ' + vfs.adapter + ' | BRANCH: ' + vfs.branch + ' | FILES: ' + paths.length];
+      var used = rows[0].length;
+      for (var i = 0; i < paths.length; i++) {
+        var f = vfs.files[paths[i]];
+        var row = f.summary || (paths[i] + ' (' + (f.lines || 0) + 'L)');
+        if (used + row.length + 1 > cap) {
+          rows.push('... (' + (paths.length - i) + ' more files omitted)');
+          break;
+        }
+        rows.push(row);
+        used += row.length + 1;
+      }
+      return rows.join('\n');
+    },
+
+    syncRepoTree: async function (repoName, silent) {
+      var fullRepo = normRepo(repoName);
+      if (!window.ghToken || !fullRepo) return false;
+
+      var t0 = Date.now();
+      var branch = window.ghBranch || 'main';
+      var authHdr = { Authorization: 'token ' + window.ghToken, Accept: 'application/vnd.github+json' };
+
+      if (window.__patchLoop) window.__patchLoop.onRepoSwitch(fullRepo);
+      if (window.__v5Ctx) window.__v5Ctx.reset(fullRepo);
+
+      var stLeft = document.getElementById('statusLeft');
+      if (!silent && typeof window.toast === 'function') window.toast('🔄 Syncing repo tree…', 2500);
+      if (stLeft) stLeft.textContent = '🔄 Syncing ' + fullRepo + '…';
+
+      // 1. Resolve branch HEAD SHA (fallback to repo default_branch on 404)
+      var refRes = await fetch('https://api.github.com/repos/' + fullRepo + '/git/ref/heads/' + encodeURIComponent(branch) + '?_t=' + Date.now(), {
+        cache: 'no-store',
+        headers: authHdr
+      });
+      if (refRes.status === 404) {
+        var repoInfoRes = await fetch('https://api.github.com/repos/' + fullRepo, { cache: 'no-store', headers: authHdr });
+        if (repoInfoRes.ok) {
+          var ri = await repoInfoRes.json();
+          if (ri && ri.default_branch) {
+            branch = ri.default_branch;
+            refRes = await fetch('https://api.github.com/repos/' + fullRepo + '/git/ref/heads/' + encodeURIComponent(branch) + '?_t=' + Date.now(), {
+              cache: 'no-store',
+              headers: authHdr
+            });
+          }
+        }
+      }
+      if (!refRes.ok) {
+        var refErr = await refRes.json().catch(function () { return {}; });
+        document.getElementById('pushBtn').disabled = true;
+        if (!silent && typeof window.toast === 'function') window.toast('❌ ' + fullRepo + ': ' + (refErr.message || refRes.status), 5000);
+        if (stLeft) stLeft.textContent = '❌ Sync failed (' + refRes.status + ')';
+        return false;
+      }
+
+      var refData = await refRes.json();
+      var headSha = refData && refData.object && refData.object.sha;
+      if (!headSha) throw new Error('Could not resolve HEAD commit SHA');
+
+      // 2. Get commit -> base tree SHA
+      var commitRes = await fetch('https://api.github.com/repos/' + fullRepo + '/git/commits/' + headSha, { cache: 'no-store', headers: authHdr });
+      if (!commitRes.ok) throw new Error('Commit lookup failed (' + commitRes.status + ')');
+      var commitData = await commitRes.json();
+      var baseTreeSha = commitData && commitData.tree && commitData.tree.sha;
+
+      // 3. Get full recursive tree
+      var treeRes = await fetch('https://api.github.com/repos/' + fullRepo + '/git/trees/' + baseTreeSha + '?recursive=1', { cache: 'no-store', headers: authHdr });
+      if (!treeRes.ok) throw new Error('Tree lookup failed (' + treeRes.status + ')');
+      var treeData = await treeRes.json();
+      var entries = Array.isArray(treeData.tree) ? treeData.tree.filter(function (e) { return e.type === 'blob'; }) : [];
+
+      var allPaths = entries.map(function (e) { return cleanPath(e.path); });
+      var cleanEntries = [];
+      var ignored = [];
+      for (var i = 0; i < entries.length; i++) {
+        var e = entries[i];
+        var p = cleanPath(e.path);
+        if (isIgnoredPath(p, e.size)) ignored.push(p);
+        else cleanEntries.push({ path: p, sha: e.sha, size: e.size || 0 });
+      }
+
+      var cleanPaths = cleanEntries.map(function (e) { return e.path; });
+      var adapter = detectRepoType(allPaths, cleanPaths);
+
+      // 4. Fetch blobs using SHA-keyed IndexedDB cache
+      var filesMap = Object.create(null);
+      var cacheHits = 0;
+      var fetched = 0;
+      var totalBytes = 0;
+
+      await runPool(cleanEntries, FETCH_CONCURRENCY, async function (item) {
+        var got = await fetchBlobText(fullRepo, item.sha);
+        if (got.fromCache) cacheHits++;
+        else fetched++;
+
+        var content = got.entry.content;
+        var summary = got.entry.summary;
+        var lineCount = got.entry.lines;
+        if (!summary || !lineCount) {
+          var meta = extractFileSummary(item.path, content);
+          summary = meta.summary;
+          lineCount = meta.lines;
+          await cachePut(item.sha, { content: content, summary: summary, lines: lineCount });
+        }
+        totalBytes += content.length;
+        filesMap[item.path] = {
+          path: item.path,
+          sha: item.sha,
+          size: content.length,
+          lines: lineCount,
+          summary: summary,
+          content: content,
+          original: content,
+          dirty: false,
+          created: false,
+          deleted: false
+        };
+      });
+
+      var activeFile = pickDefaultActiveFile(adapter, cleanPaths);
+
+      vfs.repo = fullRepo;
+      vfs.branch = branch;
+      vfs.headSha = headSha;
+      vfs.baseTreeSha = baseTreeSha;
+      vfs.adapter = adapter;
+      vfs.files = filesMap;
+      vfs.ignoredPaths = ignored;
+      vfs.activeFile = activeFile;
+      vfs.totalBytes = totalBytes;
+      vfs.undoStack = [];
+      vfs.redoStack = [];
+      vfs.stats = {
+        totalTree: entries.length,
+        loaded: cleanEntries.length,
+        ignored: ignored.length,
+        cacheHits: cacheHits,
+        fetched: fetched,
+        syncMs: Date.now() - t0
+      };
+
+      window.sourceContent = (activeFile && filesMap[activeFile]) ? filesMap[activeFile].content : '';
+      window.undoStack = [];
+      window.redoStack = [];
+      document.getElementById('undoBtn').disabled = true;
+      document.getElementById('redoBtn').disabled = true;
+      document.getElementById('pushBtn').disabled = false;
+      window._loadedRepo = repoName;
+
+      if (typeof window.render === 'function') window.render(window.sourceContent);
+
+      if (window.ghLastRepo !== repoName && typeof window.ghRememberLastRepo === 'function') {
+        window.ghRememberLastRepo(repoName);
+        if (Array.isArray(window.ghRepos)) {
+          window.ghRepos.forEach(function (x) { x.isDefault = (x.name === repoName); });
+        }
+        if (typeof window.ghSaveConfig === 'function') window.ghSaveConfig();
+      }
+
+      var badge = adapter === 'single-html' ? 'HTML' : (adapter === 'node-render' ? 'RENDER' : (adapter === 'android-apk' ? 'APK' : 'MULTI'));
+      var summaryTxt = '✅ [' + badge + '] ' + fullRepo + ' · ' + cleanEntries.length + ' files (' + cacheHits + ' cached, ' + fetched + ' net, ' + vfs.stats.syncMs + 'ms)';
+      if (stLeft) stLeft.textContent = summaryTxt;
+      if (!silent && typeof window.toast === 'function') window.toast(summaryTxt, 3200);
+      return true;
+    },
+
+    atomicCommitPush: async function (commitMsg) {
+      var repo = normRepo(vfs.repo || window.ghCurrentRepo);
+      var branch = vfs.branch || window.ghBranch || 'main';
+      if (!window.ghToken || !repo) {
+        if (typeof window.toast === 'function') window.toast('❌ Missing token or repo', 4000);
+        return false;
+      }
+
+      if (window._ghPushing) {
+        window._ghPendingPush = { msg: commitMsg, repo: repo };
+        if (window.__patchLoop) window.__patchLoop.set(69, '⬆ Queued latest atomic push…', { phase: 'push', tempView: true });
+        return true;
+      }
+
+      vfs.syncMirrorFromSource();
+      var dirtyPaths = vfs.getDirtyPaths();
+      if (!dirtyPaths.length && vfs.activeFile && vfs.files[vfs.activeFile]) {
+        dirtyPaths = [vfs.activeFile];
+      }
+      if (!dirtyPaths.length) {
+        if (typeof window.toast === 'function') window.toast('ℹ No changed files to push', 2500);
+        return false;
+      }
+
+      window._ghPushing = true;
+      var btn = document.getElementById('pushBtn');
+      if (btn) { btn.classList.add('pushing'); btn.disabled = true; }
+      var stLeft = document.getElementById('statusLeft');
+      var authHdr = {
+        Authorization: 'token ' + window.ghToken,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json'
+      };
+
+      var pushedOk = false;
+      var newCommitSha = '';
+
+      try {
+        var fileLabel = dirtyPaths.length === 1 ? dirtyPaths[0] : (dirtyPaths.length + ' files');
+        if (typeof window.toast === 'function') window.toast('⬆ Atomic push (' + fileLabel + ')…', 3500);
+        if (stLeft) stLeft.textContent = '⬆ Atomic pushing ' + fileLabel + ' to ' + repo + '…';
+        if (window.__patchLoop) window.__patchLoop.set(70, '⬆ Atomic pushing ' + fileLabel + '…', { phase: 'push', tempView: true });
+
+        async function executeCommit() {
+          // 1. Fresh HEAD ref
+          var rRef = await fetch('https://api.github.com/repos/' + repo + '/git/ref/heads/' + encodeURIComponent(branch) + '?_t=' + Date.now(), {
+            cache: 'no-store',
+            headers: authHdr
+          });
+          if (!rRef.ok) throw new Error('Read branch ref failed (' + rRef.status + ')');
+          var refJson = await rRef.json();
+          var parentSha = refJson.object.sha;
+
+          // 2. Base tree SHA
+          var rCom = await fetch('https://api.github.com/repos/' + repo + '/git/commits/' + parentSha, { cache: 'no-store', headers: authHdr });
+          if (!rCom.ok) throw new Error('Read parent commit failed (' + rCom.status + ')');
+          var comJson = await rCom.json();
+          var baseTreeSha = comJson.tree.sha;
+
+          // 3. Build tree items (create explicit base64 blobs for files > 100KB)
+          var treeItems = [];
+          for (var i = 0; i < dirtyPaths.length; i++) {
+            var p = dirtyPaths[i];
+            var f = vfs.files[p];
+            if (!f || f.deleted) {
+              treeItems.push({ path: p, mode: '100644', type: 'blob', sha: null });
+            } else if (f.content.length > 100000) {
+              var bRes = await fetch('https://api.github.com/repos/' + repo + '/git/blobs', {
+                method: 'POST',
+                headers: authHdr,
+                body: JSON.stringify({ content: encodeUtf8Base64(f.content), encoding: 'base64' })
+              });
+              if (!bRes.ok) throw new Error('Create blob failed for ' + p + ' (' + bRes.status + ')');
+              var bData = await bRes.json();
+              treeItems.push({ path: p, mode: '100644', type: 'blob', sha: bData.sha });
+            } else {
+              treeItems.push({ path: p, mode: '100644', type: 'blob', content: f.content });
+            }
+          }
+
+          // 4. Create new tree
+          var tRes = await fetch('https://api.github.com/repos/' + repo + '/git/trees', {
+            method: 'POST',
+            headers: authHdr,
+            body: JSON.stringify({ base_tree: baseTreeSha, tree: treeItems })
+          });
+          if (!tRes.ok) {
+            var tErr = await tRes.json().catch(function () { return {}; });
+            throw new Error('Create tree failed: ' + (tErr.message || tRes.status));
+          }
+          var tData = await tRes.json();
+
+          // 5. Create single atomic commit
+          var cRes = await fetch('https://api.github.com/repos/' + repo + '/git/commits', {
+            method: 'POST',
+            headers: authHdr,
+            body: JSON.stringify({ message: commitMsg, tree: tData.sha, parents: [parentSha] })
+          });
+          if (!cRes.ok) {
+            var cErr = await cRes.json().catch(function () { return {}; });
+            throw new Error('Create commit failed: ' + (cErr.message || cRes.status));
+          }
+          var cData = await cRes.json();
+
+          // 6. Fast-forward branch ref
+          var uRes = await fetch('https://api.github.com/repos/' + repo + '/git/refs/heads/' + encodeURIComponent(branch), {
+            method: 'PATCH',
+            headers: authHdr,
+            body: JSON.stringify({ sha: cData.sha, force: false })
+          });
+          return { ok: uRes.ok, status: uRes.status, res: uRes, commitSha: cData.sha, treeSha: tData.sha };
+        }
+
+        var attempt = await executeCommit();
+        if (!attempt.ok && attempt.status === 422) {
+          await new Promise(function (r) { setTimeout(r, 600); });
+          attempt = await executeCommit();
+        }
+        if (!attempt.ok) {
+          var uErr = await attempt.res.json().catch(function () { return {}; });
+          throw new Error(uErr.message || ('Ref update HTTP ' + attempt.status));
+        }
+
+        pushedOk = true;
+        newCommitSha = attempt.commitSha;
+        vfs.headSha = attempt.commitSha;
+        vfs.baseTreeSha = attempt.treeSha;
+
+        dirtyPaths.forEach(function (p) {
+          var f = vfs.files[p];
+          if (!f) return;
+          if (f.deleted) {
+            delete vfs.files[p];
+          } else {
+            f.original = f.content;
+            f.dirty = false;
+            f.created = false;
+          }
+        });
+
+        window._lastPushMeta = {
+          repo: repo,
+          branch: branch,
+          commitSha: newCommitSha,
+          filePath: vfs.activeFile || window.ghFilePath || 'index.html',
+          filesPushed: dirtyPaths.slice(),
+          adapter: vfs.adapter,
+          at: Date.now()
+        };
+        if (stLeft) stLeft.textContent = '✅ Atomic pushed (' + dirtyPaths.length + ' file' + (dirtyPaths.length > 1 ? 's' : '') + ') @ ' + newCommitSha.slice(0, 7);
+        if (typeof window.toast === 'function') window.toast('✅ Atomic Push ' + newCommitSha.slice(0, 7) + ' (' + fileLabel + ')', 3200);
+        return true;
+      } catch (e) {
+        if (stLeft) stLeft.textContent = '❌ Atomic push failed';
+        if (typeof window.toast === 'function') window.toast('❌ Push failed: ' + (e && e.message ? e.message : e), 6500);
+        if (window.__patchLoop) window.__patchLoop.fail('❌ Push failed: ' + (e && e.message ? e.message : e));
+        return false;
+      } finally {
+        window._ghPushing = false;
+        if (btn) { btn.classList.remove('pushing'); btn.disabled = false; }
+        var nextPush = window._ghPendingPush;
+        window._ghPendingPush = null;
+        if (nextPush && nextPush.repo === repo) {
+          setTimeout(function () { window.ghPushFile(nextPush.msg); }, 150);
+        } else if (pushedOk && window.__patchLoop) {
+          window.__patchLoop.onPushed(repo, branch, newCommitSha, vfs.activeFile || window.ghFilePath || 'index.html');
+        }
+      }
+    }
+  };
+
+  window.__vfs = vfs;
+
+  // Wire global sync & push seamlessly (preserve originals as fallback)
+  var _origSync = window.ghSyncFromRepo;
+  var _origPush = window.ghPushFile;
+
+  window.ghSyncFromRepo = async function (repoName, silent) {
+    try {
+      return await vfs.syncRepoTree(repoName, silent);
+    } catch (err) {
+      if (typeof window.toast === 'function') window.toast('⚠️ VFS sync fallback: ' + ((err && err.message) || err), 4000);
+      return _origSync ? _origSync(repoName, silent) : false;
+    }
+  };
+
+  window.ghPushFile = async function (commitMsg) {
+    if (vfs.repo && normRepo(window.ghCurrentRepo) === vfs.repo) {
+      return await vfs.atomicCommitPush(commitMsg);
+    }
+    return _origPush ? _origPush(commitMsg) : false;
+  };
+
+  // DevTools verification helper
+  window.__vfsVerify = function () {
+    return {
+      repo: vfs.repo,
+      adapter: vfs.adapter,
+      branch: vfs.branch,
+      headSha: vfs.headSha ? vfs.headSha.slice(0, 7) : '',
+      activeFile: vfs.activeFile,
+      loadedFiles: vfs.stats.loaded,
+      ignoredFiles: vfs.stats.ignored,
+      cacheHits: vfs.stats.cacheHits,
+      fetchedNet: vfs.stats.fetched,
+      totalKB: Math.round(vfs.totalBytes / 1024),
+      skeletonChars: vfs.buildSkeleton().length,
+      syncMs: vfs.stats.syncMs,
+      dirtyCount: vfs.getDirtyPaths().length
+    };
+  };
+})();
+</script>
+<!-- CMP_VFS_END -->
+
 <!-- CMP_GATE_SCRIPT_START -->
 <script id="cmp-gate-script">
 (function () {
