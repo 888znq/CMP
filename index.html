@@ -1808,6 +1808,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       var activeRepo = '';
       var activePagesUrl = '';
       var currentPct = 0;
+      var currentPhase = '';
   
       function normRepo(r) {
         if (!r) return '';
@@ -1823,6 +1824,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
             opts = opts || {};
             var p = Math.max(0, Math.min(100, Math.round(pct)));
             currentPct = p;
+            if (opts.phase !== undefined) currentPhase = opts.phase;
             fill.style.width = p + '%';
             wrap.title = msg ? (msg + ' (' + p + '%)') : (p + '%');
             wrap.classList.add('pl-show');
@@ -1830,15 +1832,17 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
             wrap.classList.toggle('pl-err', !!opts.err);
             wrap.classList.toggle('pl-temp', !!opts.tempView);
           }
-      
+
           function hide(delayMs) {
             if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
             if (!delayMs) {
+              currentPhase = '';
               wrap.classList.remove('pl-show', 'pl-done', 'pl-err', 'pl-temp');
               return;
             }
             hideTimer = setTimeout(function () {
               hideTimer = 0;
+              currentPhase = '';
               wrap.classList.remove('pl-show', 'pl-done', 'pl-err', 'pl-temp');
             }, delayMs);
           }
@@ -2072,6 +2076,17 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       }
   
       window.__patchLoop = {
+        draft: function (active) {
+          if (active) {
+            if (!wrap.classList.contains('pl-show') || currentPhase === 'draft' || wrap.classList.contains('pl-done')) {
+              clearTimers();
+              activeRepo = normRepo(ghCurrentRepo);
+              paint(8, '\u270D\uFE0F Drafting prompt\u2026', { phase: 'draft' });
+            }
+          } else if (currentPhase === 'draft') {
+            hide(0);
+          }
+        },
         start: function (pct, msg, opts) {
           runId++;
           clearTimers();
@@ -2082,6 +2097,14 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
           if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
           paint(pct, msg, opts);
         },
+        holdError: function (pct, msg) {
+          runId++;
+          clearTimers();
+          paint(pct || 40, msg || '\u274C Patch error \u2014 Copy Error to AI', { err: true, tempView: false, phase: 'err-hold' });
+        },
+        clearErrorHold: function () {
+          if (currentPhase === 'err-hold') hide(0);
+        },
         onPushed: function (repo, branch, commitSha, filePath) {
           runId++;
           clearTimers();
@@ -2091,13 +2114,13 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         finish: function (pct, msg, tempView) {
           runId++;
           clearTimers();
-          paint(pct || 100, msg || '✅ Complete', { done: true, tempView: !!tempView });
+          paint(pct || 100, msg || '\u2705 Complete', { done: true, tempView: !!tempView, phase: 'done' });
           hide(3500);
         },
         fail: function (msg) {
           runId++;
           clearTimers();
-          paint(100, msg || '❌ Patch failed', { err: true, tempView: false });
+          paint(100, msg || '\u274C Patch failed', { err: true, tempView: false, phase: 'err' });
           hide(5000);
         },
         onRepoSwitch: function (repoName) {
@@ -2163,8 +2186,17 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     }
   document.getElementById('errCopyBtn').addEventListener('click', async () => {
     try {
-      const report = `PATCH ERROR — please fix and resend the patch.\n\nError: ${_lastErrMsg}`;
+      var S = '===' + 'SPLIT' + '===';
+      var report = 'PATCH ERROR \u2014 your last patch was not applied. Fix it and resend in ONE fenced code block (OLD\\n' + S + '\\nNEW) followed by ===' + 'END_PATCH' + '=== on its own line after the closing fence. Or emit ===' + 'PULL' + '=== ... ===' + 'END_PULL' + '=== if you need fresher lines.\n\nError: ' + _lastErrMsg;
+      if (/^(Chunk not found|Ambiguous|Low confidence)/.test(_lastErrMsg) && window._failOld && sourceContent) {
+        try {
+          var failSlice = (window.__v5Ctx && window.__v5Ctx.sliceAroundFail(sourceContent, window._failOld)) || liteSource(sourceContent, window._failOld);
+          if (failSlice) report += '\n\nCURRENT CODE (copy exact OLD lines from here):\n\n' + failSlice;
+        } catch (eSlice) {}
+      }
       isInternalCopy = true;
+      lastClip = report;
+      if (window.__apMarkSeen) window.__apMarkSeen(report);
       var how = await window.__copyText(report);
       setTimeout(() => { isInternalCopy = false; }, 1500);
       if (how === 'parent') {
@@ -2181,13 +2213,17 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         });
         if (!copied) return;
       }
-      toast('✅ Error copied — paste it to the AI', 2500);
+      if (window.__patchLoop) window.__patchLoop.set(42, '\uD83D\uDD27 Error copied \u2014 paste to AI for fixed patch\u2026', { err: false, phase: 'retry' });
+      toast('\u2705 Error + code slice copied \u2014 paste to AI', 2800);
       closeErrOverlay();
-      document.getElementById('errCopyBtn').textContent = '✅ Copied!';
-      setTimeout(() => { document.getElementById('errCopyBtn').textContent = '📋 Copy Error'; }, 2000);
-    } catch(e) { toast("❌ Copy failed"); }
+      document.getElementById('errCopyBtn').textContent = '\u2705 Copied!';
+      setTimeout(() => { document.getElementById('errCopyBtn').textContent = '\uD83D\uDCCB Copy Error'; }, 2000);
+    } catch(e) { toast('\u274C Copy failed'); }
   });
-  function closeErrOverlay() { try { $errOverlay.style.display = 'none'; } catch (e) {} }
+  function closeErrOverlay() {
+    try { $errOverlay.style.display = 'none'; } catch (e) {}
+    if (window.__patchLoop && window.__patchLoop.clearErrorHold) window.__patchLoop.clearErrorHold();
+  }
   document.getElementById('errDismissBtn').addEventListener('click', closeErrOverlay);
   
     // ── Screenshot region: draw boxes on the preview; tags the code parts under them and attaches the image to the next payload ──
@@ -3222,14 +3258,26 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         var payload = replyMsg + '\u200B\u200B\u200B';
         isInternalCopy = true;
         lastClip = payload;
-        lastPullSig = sig;
-        lastPullAt = Date.now();
         var sent = window.__extSend ? window.__extSend(payload) : false;
-        if (!sent) {
-          try { await window.__copyText(payload); } catch (ce) {}
-          toast('\uD83D\uDCE5 Pull hop ' + Math.min(pullHopCount, MAX_PULL_HOPS) + '/' + MAX_PULL_HOPS + ' copied \u2014 paste into AI', 3500);
+        var hopLabel = Math.min(pullHopCount, MAX_PULL_HOPS) + '/' + MAX_PULL_HOPS;
+        if (sent) {
+          lastPullSig = sig;
+          lastPullAt = Date.now();
+          if (window.__apMarkSeen) window.__apMarkSeen(payload);
+          toast('\uD83D\uDCE5 Pull hop ' + hopLabel + ' sent to AI', 2500);
         } else {
-          toast('\uD83D\uDCE5 Pull hop ' + Math.min(pullHopCount, MAX_PULL_HOPS) + '/' + MAX_PULL_HOPS + ' sent to AI', 2500);
+          var copiedOk = false;
+          try { await window.__copyText(payload); copiedOk = true; } catch (ce) {}
+          if (copiedOk) {
+            window.__v5PendingReply = null;
+            lastPullSig = sig;
+            lastPullAt = Date.now();
+            if (window.__apMarkSeen) window.__apMarkSeen(payload);
+            toast('\uD83D\uDCE5 Pull hop ' + hopLabel + ' copied \u2014 paste into AI', 3500);
+          } else {
+            window.__v5PendingReply = { payload: payload, hopLabel: hopLabel, sig: sig };
+            toast('\uD83D\uDCE5 Slice ready (' + hopLabel + ') \u2014 click \u2318 to copy & paste into AI', 5500);
+          }
         }
         setTimeout(function () { isInternalCopy = false; }, 1500);
         return true;
@@ -3957,6 +4005,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       finally { if (old === undefined) delete window.AndroidClipboard; else window.AndroidClipboard = old; }
     };
     var realFrame = (window.parent !== window);   // inside the extension pane = always armed; manual mode lasts one session only
+    var hidePasteBtn = realFrame || !!(window.AndroidClipboard && typeof window.AndroidClipboard.read === 'function');
     var watching = false, request = '', lastSeen = null, busy = false, reading = false, timer = null, armedTags = [];
     var basePlaceholder = box.placeholder;
 
@@ -3978,16 +4027,15 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     btn.textContent = '⚡';
         payloadBtn.parentNode.insertBefore(btn, payloadBtn.nextSibling);
         var apPasteBtn = document.getElementById('pasteAndProcessBtn');
-        if (apPasteBtn && on) { apPasteBtn.style.setProperty('display', 'none', 'important'); }
+        if (apPasteBtn && on && hidePasteBtn) { apPasteBtn.style.setProperty('display', 'none', 'important'); }
 
     function paintBtn() {
           var apPasteEl = document.getElementById('pasteAndProcessBtn');
           if (apPasteEl) {
-            if (on) { apPasteEl.style.setProperty('display', 'none', 'important'); }
+            if (on && hidePasteBtn) { apPasteEl.style.setProperty('display', 'none', 'important'); }
             else { apPasteEl.style.removeProperty('display'); }
           }
-          document.body.classList.toggle('ap-auto', !!on);
-                    document.body.classList.toggle('ap-auto', !!on);
+          document.body.classList.toggle('ap-auto', !!(on && hidePasteBtn));
                               var w = watching && !inFrame;
       if (inFrame && on && !timer) startTimer();
       btn.classList.toggle('ap-on', on && !w && !inFrame);
@@ -4132,9 +4180,21 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       }
     });
 
+    window.__apMarkSeen = function (t) { lastSeen = String(t || ''); };
+    box.addEventListener('input', function () {
+      if (window.__patchLoop && window.__patchLoop.draft) {
+        window.__patchLoop.draft(box.value.trim().length > 0);
+      }
+    });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
-        window.addEventListener('pointerdown', function () { check(); setTimeout(check, 200); }, true);
-        window.addEventListener('touchstart', function () { check(); }, true);
+    window.addEventListener('pointerdown', function (ev) {
+      if (ev && ev.target && ev.target.closest && ev.target.closest('#pasteAndProcessBtn, #payloadBtn, #errCopyBtn')) return;
+      check(); setTimeout(check, 200);
+    }, true);
+    window.addEventListener('touchstart', function (ev) {
+      if (ev && ev.target && ev.target.closest && ev.target.closest('#pasteAndProcessBtn, #payloadBtn, #errCopyBtn')) return;
+      check();
+    }, true);
     window.addEventListener('focus', check);
     paintBtn();
   })();
@@ -4443,12 +4503,13 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
                         else if (window.__shotClear && window.__shotInfo) window.__shotClear();
             window._payloadSeq = (window._payloadSeq || 0) + 1;
                   setTimeout(() => { isInternalCopy = false; }, 1500);
+                  if (window.__apMarkSeen) window.__apMarkSeen(payload);
                   if (window.__patchLoop) {
-                    if (_useV5) window.__patchLoop.start(15, '\uD83D\uDDFA\uFE0F V5 Symbol Map sent \u2014 waiting for AI pull/patch\u2026', { phase: 'map' });
-                    else if (_hasTags) window.__patchLoop.set(35, '\uD83D\uDCE6 Code payload sent \u2014 waiting for AI patch\u2026', { phase: 'code' });
-                    else window.__patchLoop.start(30, '\uD83D\uDE80 Payload sent \u2014 waiting for AI patch\u2026', { phase: 'code' });
+                    if (_useV5) window.__patchLoop.start(18, _sent ? '\uD83D\uDDFA\uFE0F V5 Symbol Map sent \u2014 waiting for AI pull/patch\u2026' : '\uD83D\uDDFA\uFE0F V5 Map copied \u2014 paste into AI\u2026', { phase: 'map' });
+                    else if (_hasTags) window.__patchLoop.set(35, '\uD83D\uDCE6 Code payload copied \u2014 paste into AI\u2026', { phase: 'code' });
+                    else window.__patchLoop.start(30, '\uD83D\uDE80 Payload copied \u2014 paste into AI\u2026', { phase: 'code' });
                   }
-                  toast(_useV5 ? '\uD83D\uDDFA\uFE0F V5 Symbol Map sent \u2014 waiting for ===PULL=== or patch' : '\uD83D\uDE80 Payload Copied! Paste it into AI.');
+                  toast(_useV5 ? (_sent ? '\uD83D\uDDFA\uFE0F V5 Symbol Map sent \u2014 waiting for ===PULL=== or patch' : '\uD83D\uDDFA\uFE0F V5 Map copied \u2014 paste into AI') : '\uD83D\uDE80 Payload Copied! Paste it into AI.');
                   if (_hasTags || _auto || _forceCode || _forceFresh) { var _bx = document.getElementById('aiInstruction'); _bx.value = _bx.value.replace(/\s*@[\w$-]+/g, '').trim(); }
                   if (_useV5 && window._autoArm) window._autoArm(_cleanInstr);
                   else if (!_hasTags && window._autoRelease) window._autoRelease();
@@ -4459,32 +4520,58 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   // ── Paste & Process button — reads clipboard and applies the patch immediately ──
   // Supports combined OLD===SPLIT===NEW blocks (single or ===BLOCK=== batches).
   document.getElementById('pasteAndProcessBtn').addEventListener('click', async () => {
-    if (!sourceContent) { toast("❌ No source loaded — link a file first"); return; }
-    let text = "";
-    try {
-      // 1. Detect custom UrlHud Android Bridge
-      if (window.AndroidClipboard && typeof window.AndroidClipboard.read === 'function') {
-        text = window.AndroidClipboard.read();
-      }
-      // 2. Fall back to standard browser API
-      else {
-        text = await navigator.clipboard.readText();
+    if (!sourceContent) { toast('\u274C No source loaded \u2014 select a repo first'); return; }
+    if (window.__v5PendingReply && window.__v5PendingReply.payload) {
+      var pend = window.__v5PendingReply;
+      try {
+        isInternalCopy = true;
+        lastClip = pend.payload;
+        if (window.__apMarkSeen) window.__apMarkSeen(pend.payload);
+        await window.__copyText(pend.payload);
+        window.__v5PendingReply = null;
+        setTimeout(() => { isInternalCopy = false; }, 1500);
+        toast('\uD83D\uDCE5 Pull hop ' + pend.hopLabel + ' copied \u2014 paste into AI', 3500);
+        return;
+      } catch (ePend) {
+        isInternalCopy = false;
       }
     }
-    catch (err) { toast("❌ Couldn't read clipboard — copy the patch from Claude first"); return; }
+    let text = "";
+    try {
+      if (window.AndroidClipboard && typeof window.AndroidClipboard.read === 'function') {
+        text = window.AndroidClipboard.read();
+      } else {
+        text = await navigator.clipboard.readText();
+      }
+    } catch (err) { toast('\u274C Couldn\'t read clipboard \u2014 copy the AI reply first'); return; }
 
-    if (!text || !text.trim()) { toast("⚠️ Clipboard is empty"); return; }
+    if (!text || !text.trim()) { toast('\u26A0\uFE0F Clipboard is empty'); return; }
 
     lastClip = text;
+    if (window.__apMarkSeen) window.__apMarkSeen(text);
     addToHistory(text);
-        try { $errOverlay.style.display = 'none'; } catch (e3) {}
+    try { $errOverlay.style.display = 'none'; } catch (e3) {}
+
+    if (window.__v5Ctx && text.indexOf('===' + 'SPLIT' + '===') < 0) {
+      if (window.__v5Ctx.hasNeedUser(text)) {
+        toast('\u23F8 AI needs your input before patching', 5000);
+        if (window.__patchLoop) window.__patchLoop.holdError(35, '\u23F8 AI needs clarification');
+        return;
+      }
+      var manualPull = window.__v5Ctx.parsePull(text);
+      if (manualPull.ok) {
+        await window.__v5Ctx.handlePull(manualPull, text, true);
+        return;
+      }
+    }
 
     const ind = document.getElementById('bridgeIndicator');
-    ind.textContent = '📋 Patching…';
+    ind.textContent = '\uD83D\uDCCB Patching\u2026';
     ind.className = 'receiving';
 
     const blocks = parseAllBlocks(text);
     if (!blocks || blocks.length === 0) {
+      if (window.__patchLoop) window.__patchLoop.holdError(40, '\u274C No valid patch in clipboard');
       ind.textContent = '📋 Patch: Ready';
       ind.className = '';
       showErr(`No valid patch found in clipboard.\n\nExpected format:\n  OLD code\n===SPLIT===\n  NEW code\n\nFor multiple patches separate each pair with ===BLOCK===.`);
@@ -4705,7 +4792,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
                     if (!dry.ok) {
                       ind.textContent = '📋 Patch: Ready';
                       ind.className = '';
-                      if (window.__patchLoop) window.__patchLoop.fail('❌ Patch blocked by safety guard');
+                      if (window.__patchLoop) window.__patchLoop.holdError(40, '\u274C Patch blocked \u2014 click Copy Error');
                       showErr(dry.err);
                       toast('🚫 Patch blocked by hardcore safety guard — nothing changed', 5000);
                       return;
@@ -4732,7 +4819,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
                       if (fileHandle) await nativeSilentSave(sourceContent);
                       ind.textContent = '📋 Patch: Ready';
                       ind.className = '';
-                      if (window.__patchLoop) window.__patchLoop.fail('❌ Patch apply failed — rolled back');
+                      if (window.__patchLoop) window.__patchLoop.holdError(40, '\u274C Patch rolled back \u2014 click Copy Error');
                       return;
                     }
     
@@ -4749,7 +4836,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
                       if (fileHandle) await nativeSilentSave(sourceContent);
                       ind.textContent = '📋 Patch: Ready';
                       ind.className = '';
-                      if (window.__patchLoop) window.__patchLoop.fail('❌ Runtime error — rolled back');
+                      if (window.__patchLoop) window.__patchLoop.holdError(40, '\u274C Runtime error \u2014 click Copy Error');
                       var errTxt = rt.errs.slice(0, 4).map(function (e) { return e.m + (e.l ? ' (L' + e.l + ')' : ''); }).join('\n');
                       showErr('🚫 RUNTIME ERROR AFTER PATCH — ROLLED BACK & PUSH BLOCKED\n\n' + errTxt + '\n\nPrevious working code has been restored. Nothing was pushed to GitHub.');
                       toast('🚫 Runtime error detected — rolled back, NOT pushed!', 6000);
