@@ -854,6 +854,58 @@ html:root body.compact-layout:not(#x) #codeView {
   box-shadow: 0 0 0 40px #000432 !important;
 }
 html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
+html.in-pv #patchLoopWrap,
+html.in-pv #patchLoopPill { display: none !important; }
+#patchLoopWrap {
+  position: fixed !important; left: 0 !important; right: 0 !important; bottom: 42px !important;
+  height: 4px !important; background: rgba(255,255,255,0.12) !important;
+  z-index: 10050 !important; pointer-events: none !important;
+  opacity: 0 !important; transition: opacity .25s ease !important; overflow: hidden !important;
+}
+#patchLoopWrap.pl-show { opacity: 1 !important; }
+#patchLoopFill {
+  height: 100% !important; width: 0%;
+  background: linear-gradient(90deg, #38bdf8, #818cf8, #22c55e) !important;
+  box-shadow: 0 0 10px rgba(56,189,248,0.85) !important;
+  transition: width .35s ease, background .25s ease !important;
+}
+#patchLoopWrap.pl-done #patchLoopFill { background: #22c55e !important; box-shadow: 0 0 12px rgba(34,197,94,0.95) !important; }
+#patchLoopWrap.pl-err #patchLoopFill { background: #ef4444 !important; box-shadow: 0 0 12px rgba(239,68,68,0.95) !important; }
+#patchLoopPill {
+  position: fixed !important; left: 10px !important; bottom: 50px !important;
+  max-width: calc(100vw - 20px) !important;
+  display: flex !important; align-items: center !important; gap: 7px !important;
+  padding: 5px 10px !important; border-radius: 999px !important;
+  background: rgba(0, 4, 50, 0.94) !important;
+  border: 1px solid rgba(255,255,255,0.28) !important;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.55) !important;
+  color: #ffffff !important; font-family: 'JetBrains Mono', monospace !important;
+  font-size: 10px !important; line-height: 1.2 !important;
+  z-index: 10051 !important;
+  opacity: 0 !important; pointer-events: none !important;
+  transform: translateY(6px) !important;
+  transition: opacity .22s ease, transform .22s ease !important;
+}
+#patchLoopPill.pl-show { opacity: 1 !important; pointer-events: auto !important; transform: translateY(0) !important; }
+#patchLoopPill.pl-done { border-color: #22c55e !important; }
+#patchLoopPill.pl-err { border-color: #ef4444 !important; }
+#patchLoopBadge {
+  display: none !important; padding: 1px 6px !important; border-radius: 999px !important;
+  background: rgba(250, 204, 21, 0.18) !important; border: 1px solid #facc15 !important;
+  color: #fde047 !important; font-size: 9px !important; font-weight: 700 !important; white-space: nowrap !important;
+}
+#patchLoopPill.pl-temp #patchLoopBadge { display: inline-flex !important; align-items: center !important; }
+#patchLoopMsg { white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; max-width: 56vw !important; }
+#patchLoopPct { font-weight: 700 !important; color: #38bdf8 !important; white-space: nowrap !important; }
+#patchLoopPill.pl-done #patchLoopPct { color: #22c55e !important; }
+#patchLoopPill.pl-err #patchLoopPct { color: #ef4444 !important; }
+#patchLoopRefresh, #patchLoopClose {
+  background: transparent !important; border: 1px solid rgba(255,255,255,0.28) !important;
+  color: #ffffff !important; border-radius: 999px !important;
+  font-size: 10px !important; line-height: 1 !important; padding: 2px 6px !important;
+  cursor: pointer !important; flex: 0 0 auto !important;
+}
+#patchLoopRefresh:hover, #patchLoopClose:hover { border-color: #ffffff !important; background: rgba(255,255,255,0.12) !important; }
 </style>
 </head>
 <body class="compact-layout">
@@ -867,6 +919,14 @@ html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
 <textarea id="codeView" spellcheck="false" placeholder="Raw code goes here..."></textarea>
 
 <div id="fring"></div>
+<div id="patchLoopWrap"><div id="patchLoopFill"></div></div>
+<div id="patchLoopPill">
+  <span id="patchLoopBadge">⚡ TEMP VIEW</span>
+  <span id="patchLoopMsg">Idle</span>
+  <span id="patchLoopPct">0%</span>
+  <button id="patchLoopRefresh" type="button" title="Hard refresh now">↻</button>
+  <button id="patchLoopClose" type="button" title="Hide progress bar">✕</button>
+</div>
 
 <div id="statusBar">
   <span class="status-item" id="statusLeft">⚡ Manual Patch Mode</span>
@@ -1243,8 +1303,9 @@ html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
   });
 
   async function ghSyncFromRepo(repoName, silent) {
-    if (!ghToken || !repoName) return false;
-    const branch = ghBranch || 'main';
+      if (!ghToken || !repoName) return false;
+      if (window.__patchLoop) window.__patchLoop.onRepoSwitch(repoName);
+      const branch = ghBranch || 'main';
     const path   = ghFilePath || 'index.html';
     const url    = `https://api.github.com/repos/${repoName}/contents/${path}?ref=${branch}`;
     try {
@@ -1451,53 +1512,76 @@ html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
     } catch(e) { return null; }
   }
   async function ghPushFile(commitMsg) {
-      if (window._ghPushing) return false;
-      window._ghPushing = true;
-      const btn = document.getElementById('pushBtn');
-      btn.classList.add('pushing'); btn.disabled = true;
-      const branch   = ghBranch   || 'main';
-      const filePath = ghFilePath || 'index.html';
-      const repo     = (ghCurrentRepo && ghCurrentRepo.indexOf('/') === -1) ? ((ghUser || '888znq') + '/' + ghCurrentRepo) : ghCurrentRepo;
-      try {
-        toast('⬆ Pushing to GitHub…', 4000);
-        document.getElementById('statusLeft').textContent = `⬆ Pushing to ${repo}…`;
-        const encoded = btoa(unescape(encodeURIComponent(sourceContent)));
-        const cleanPath = String(filePath).replace(/^\/+/, '');
-        const doPut = async function () {
-          const sha = await ghGetFileSHA(repo, cleanPath, branch);
-          const body = { message: commitMsg, content: encoded, branch: branch };
-          if (sha) body.sha = sha;
-          return fetch(`https://api.github.com/repos/${repo}/contents/${cleanPath.split('/').map(encodeURIComponent).join('/')}`, {
-            method: 'PUT',
-            headers: { Authorization: `token ${ghToken}`, Accept: 'application/vnd.github.v3+json', 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-          });
-        };
-        let res = await doPut();
-        if (!res.ok && res.status !== 401 && res.status !== 403) {
-          const firstErr = await res.clone().json().catch(function () { return {}; });
-          if (/sha/i.test(firstErr.message || '') || res.status === 409 || res.status === 422) {
-            await new Promise(function (r) { setTimeout(r, 600); });
-            res = await doPut();
+        var branch   = ghBranch   || 'main';
+        var filePath = ghFilePath || 'index.html';
+        var repo     = (ghCurrentRepo && ghCurrentRepo.indexOf('/') === -1) ? ((ghUser || '888znq') + '/' + ghCurrentRepo) : ghCurrentRepo;
+        if (window._ghPushing) {
+          window._ghPendingPush = { msg: commitMsg, repo: repo };
+          if (window.__patchLoop) window.__patchLoop.set(69, '⬆ Queued latest patch push…', { phase: 'push', tempView: true });
+          return true;
+        }
+        window._ghPushing = true;
+        var btn = document.getElementById('pushBtn');
+        btn.classList.add('pushing'); btn.disabled = true;
+        var pushedOk = false;
+        var pushedSha = '';
+        var cleanPath = String(filePath).replace(/^\/+/, '');
+        try {
+          toast('⬆ Pushing to GitHub…', 4000);
+          document.getElementById('statusLeft').textContent = `⬆ Pushing to ${repo}…`;
+          if (window.__patchLoop) window.__patchLoop.set(70, '⬆ Pushing to GitHub…', { phase: 'push', tempView: true });
+          var encoded = btoa(unescape(encodeURIComponent(sourceContent)));
+          var doPut = async function () {
+            var sha = await ghGetFileSHA(repo, cleanPath, branch);
+            var body = { message: commitMsg, content: encoded, branch: branch };
+            if (sha) body.sha = sha;
+            return fetch(`https://api.github.com/repos/${repo}/contents/${cleanPath.split('/').map(encodeURIComponent).join('/')}`, {
+              method: 'PUT',
+              headers: { Authorization: `token ${ghToken}`, Accept: 'application/vnd.github.v3+json', 'Content-Type': 'application/json' },
+              body: JSON.stringify(body)
+            });
+          };
+          var res = await doPut();
+          if (!res.ok && res.status !== 401 && res.status !== 403) {
+            var firstErr = await res.clone().json().catch(function () { return {}; });
+            if (/sha/i.test(firstErr.message || '') || res.status === 409 || res.status === 422) {
+              await new Promise(function (r) { setTimeout(r, 600); });
+              res = await doPut();
+            }
+          }
+          if (res.ok) {
+            var data = await res.json();
+            pushedOk = true;
+            pushedSha = (data && data.commit && data.commit.sha) || '';
+            window._lastPushMeta = { repo: repo, branch: branch, commitSha: pushedSha, filePath: cleanPath, at: Date.now() };
+            document.getElementById('statusLeft').textContent = `✅ Pushed to ${repo}`;
+            toast(`✅ Pushed! SHA: ${(data.content && data.content.sha ? data.content.sha.slice(0,7) : 'ok')}`);
+            return true;
+          } else {
+            var err = await res.json().catch(function () { return {}; });
+            document.getElementById('statusLeft').textContent = `❌ Push failed`;
+            toast(`❌ Push failed: ${err.message || res.status}` + ((res.status === 403 || res.status === 404) ? ' — token needs write access to ' + repo : ''), 7000);
+            if (window.__patchLoop) window.__patchLoop.fail('❌ Push failed: ' + (err.message || res.status));
+            return false;
+          }
+        } catch(e) {
+          document.getElementById('statusLeft').textContent = '❌ Push error';
+          toast('❌ Push error: ' + e.message);
+          if (window.__patchLoop) window.__patchLoop.fail('❌ Push error: ' + e.message);
+          return false;
+        } finally {
+          window._ghPushing = false;
+          btn.classList.remove('pushing');
+          btn.disabled = false;
+          var nextPush = window._ghPendingPush;
+          window._ghPendingPush = null;
+          if (nextPush && nextPush.repo === repo) {
+            setTimeout(function () { ghPushFile(nextPush.msg); }, 150);
+          } else if (pushedOk && window.__patchLoop) {
+            window.__patchLoop.onPushed(repo, branch, pushedSha, cleanPath);
           }
         }
-        if (res.ok) {
-          const data = await res.json();
-          document.getElementById('statusLeft').textContent = `✅ Pushed to ${repo}`;
-          toast(`✅ Pushed! SHA: ${data.content?.sha?.slice(0,7) || 'ok'}`);
-          return true;
-        } else {
-          const err = await res.json().catch(()=>({}));
-          document.getElementById('statusLeft').textContent = `❌ Push failed`;
-          toast(`❌ Push failed: ${err.message || res.status}` + ((res.status === 403 || res.status === 404) ? ' — token needs write access to ' + repo : ''), 7000);
-          return false;
-        }
-      } catch(e) {
-        document.getElementById('statusLeft').textContent = '❌ Push error';
-        toast('❌ Push error: ' + e.message);
-        return false;
-      } finally { window._ghPushing = false; btn.classList.remove('pushing'); btn.disabled = false; }
-    }
+      }
 
   // ── Create New Repo + Push + Enable Pages ───────────────────────────────
   function nrLog(msg) {
@@ -1690,9 +1774,17 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 `;
 
   // ── App Init ──────────────────────────────────────────────────────────
-  window.addEventListener('load', async () => {
-    ghLoadConfig();
-    scLoad();
+    window.addEventListener('load', async () => {
+      try {
+        var bootUrl = new URL(location.href);
+        if (bootUrl.searchParams.has('_ghr')) {
+          bootUrl.searchParams.delete('_ghr');
+          history.replaceState(null, '', bootUrl.pathname + bootUrl.search + bootUrl.hash);
+          setTimeout(function () { toast('✅ Hard-refreshed to latest GitHub Pages build!', 3500); }, 400);
+        }
+      } catch (e) {}
+      ghLoadConfig();
+      scLoad();
     ghBuildDropdown();
     scRender();
 
@@ -1733,13 +1825,352 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   const indicator = document.getElementById('bridgeIndicator');
 
   // Clicking the indicator resets any stale state
-  indicator.addEventListener('click', () => {
-    pendingOldCode = null;
-    indicator.textContent = '📋 Patch: Ready';
-    indicator.className = '';
-    indicator.style.cursor = 'default';
-    indicator.title = '';
-  });
+    indicator.addEventListener('click', () => {
+      pendingOldCode = null;
+      indicator.textContent = '📋 Patch: Ready';
+      indicator.className = '';
+      indicator.style.cursor = 'default';
+      indicator.title = '';
+    });
+  
+    // ── Patching Loop Progress Bar + Background GitHub Pages Build Tracker ──
+    (function initPatchLoopTracker() {
+      var wrap = document.getElementById('patchLoopWrap');
+      var fill = document.getElementById('patchLoopFill');
+      var pill = document.getElementById('patchLoopPill');
+      var msgEl = document.getElementById('patchLoopMsg');
+      var pctEl = document.getElementById('patchLoopPct');
+      var refBtn = document.getElementById('patchLoopRefresh');
+      var closeBtn = document.getElementById('patchLoopClose');
+      if (!wrap || !fill || !pill) return;
+  
+      var runId = 0;
+      var pollTimer = 0;
+      var hideTimer = 0;
+      var activeRepo = '';
+      var activePagesUrl = '';
+      var currentPct = 0;
+  
+      function normRepo(r) {
+        if (!r) return '';
+        return r.indexOf('/') === -1 ? ((ghUser || '888znq') + '/' + r) : r;
+      }
+  
+      function clearTimers() {
+        if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0; }
+        if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
+      }
+  
+      function paint(pct, msg, opts) {
+        opts = opts || {};
+        var p = Math.max(0, Math.min(100, Math.round(pct)));
+        currentPct = p;
+        fill.style.width = p + '%';
+        msgEl.textContent = msg || '';
+        pctEl.textContent = p + '%';
+        wrap.classList.add('pl-show');
+        pill.classList.add('pl-show');
+        wrap.classList.toggle('pl-done', !!opts.done);
+        pill.classList.toggle('pl-done', !!opts.done);
+        wrap.classList.toggle('pl-err', !!opts.err);
+        pill.classList.toggle('pl-err', !!opts.err);
+        pill.classList.toggle('pl-temp', !!opts.tempView);
+      }
+  
+      function hide(delayMs) {
+        if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
+        if (!delayMs) {
+          wrap.classList.remove('pl-show', 'pl-done', 'pl-err');
+          pill.classList.remove('pl-show', 'pl-done', 'pl-err', 'pl-temp');
+          return;
+        }
+        hideTimer = setTimeout(function () {
+          hideTimer = 0;
+          wrap.classList.remove('pl-show', 'pl-done', 'pl-err');
+          pill.classList.remove('pl-show', 'pl-done', 'pl-err', 'pl-temp');
+        }, delayMs);
+      }
+  
+      function isSelfPagesRepo(repo, pagesUrl) {
+        try {
+          if (pagesUrl) {
+            var pu = new URL(pagesUrl);
+            if (pu.origin === location.origin) {
+              var pPath = pu.pathname.replace(/\/+$/, '') || '/';
+              var lPath = location.pathname.replace(/\/index\.html$/i, '').replace(/\/+$/, '') || '/';
+              if (pPath === lPath || (pPath !== '/' && lPath.indexOf(pPath + '/') === 0)) return true;
+            }
+          }
+          var host = location.hostname.toLowerCase();
+          if (host.endsWith('.github.io') && repo && repo.indexOf('/') > 0) {
+            var parts = repo.toLowerCase().split('/');
+            var owner = parts[0], name = parts[1];
+            if (host === owner + '.github.io') {
+              var seg = (location.pathname.split('/').filter(Boolean)[0] || '').toLowerCase();
+              if (name === owner + '.github.io' && (!seg || seg === 'index.html')) return true;
+              if (name === seg) return true;
+            }
+          }
+        } catch (e) {}
+        return false;
+      }
+  
+      async function bustCaches() {
+        try {
+          if (window.caches && caches.keys) {
+            var ks = await caches.keys();
+            await Promise.all(ks.map(function (k) { return caches.delete(k); }));
+          }
+        } catch (e) {}
+      }
+  
+      async function doHardRefresh(repo, pagesUrl, filePath) {
+        var target = normRepo(repo || ghCurrentRepo);
+        var url = pagesUrl || activePagesUrl;
+        await bustCaches();
+        if (isSelfPagesRepo(target, url)) {
+          try {
+            if ('serviceWorker' in navigator) {
+              var regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }
+          } catch (e) {}
+          var u = new URL(location.href);
+          u.searchParams.set('_ghr', String(Date.now()));
+          location.replace(u.toString());
+          return;
+        }
+        if (!isCodeMode && url && (!filePath || /^\/?index\.html$/i.test(filePath))) {
+          try {
+            var liveUrl = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_ghr=' + Date.now();
+            $pv.removeAttribute('srcdoc');
+            $pv.src = liveUrl;
+            toast('✅ Live GitHub Pages refreshed!', 3500);
+          } catch (e) {}
+        } else if (sourceContent) {
+          render(sourceContent);
+        }
+        try {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage({ pagesBuilt: true, repo: target, pagesUrl: url || '' }, '*');
+          }
+        } catch (e) {}
+      }
+  
+      async function fetchJson(url) {
+        var res = await fetch(url, {
+          cache: 'no-store',
+          headers: {
+            Authorization: 'token ' + ghToken,
+            Accept: 'application/vnd.github+json'
+          }
+        });
+        var body = await res.json().catch(function () { return null; });
+        return { ok: res.ok, status: res.status, data: body };
+      }
+  
+      async function trackPagesBuild(myId, repo, branch, commitSha, filePath) {
+        var fullRepo = normRepo(repo);
+        if (!ghToken || !fullRepo) {
+          if (myId === runId) {
+            paint(100, '✅ Pushed (100%)', { done: true, tempView: false });
+            hide(4000);
+          }
+          return;
+        }
+        activeRepo = fullRepo;
+        var pushedAt = Date.now();
+        var shortSha = commitSha ? commitSha.slice(0, 7) : '';
+        paint(76, '✅ Pushed' + (shortSha ? ' (' + shortSha + ')' : '') + ' — checking Pages…', { tempView: true });
+  
+        var pagesInfo = null;
+        try {
+          var pr = await fetchJson('https://api.github.com/repos/' + fullRepo + '/pages?_t=' + Date.now());
+          if (myId !== runId) return;
+          if (pr.status === 404) {
+            paint(100, '✅ Pushed (no GitHub Pages)', { done: true, tempView: false });
+            hide(4000);
+            return;
+          }
+          if (pr.ok && pr.data) pagesInfo = pr.data;
+        } catch (e) {}
+  
+        var pagesUrl = (pagesInfo && pagesInfo.html_url) ? pagesInfo.html_url : '';
+        if (!pagesUrl && fullRepo.indexOf('/') > 0) {
+          var rp = fullRepo.split('/');
+          pagesUrl = 'https://' + rp[0] + '.github.io/' + (rp[1].toLowerCase() === (rp[0] + '.github.io').toLowerCase() ? '' : (rp[1] + '/'));
+        }
+        activePagesUrl = pagesUrl;
+  
+        var srcBranch = pagesInfo && pagesInfo.source && pagesInfo.source.branch;
+        if (srcBranch && branch && srcBranch !== branch) {
+          paint(100, '✅ Pushed to ' + branch + ' (Pages uses ' + srcBranch + ')', { done: true, tempView: false });
+          hide(4500);
+          return;
+        }
+  
+        var maxMs = 210000;
+        var startMs = Date.now();
+        var sawActionsRun = false;
+  
+        async function poll() {
+          if (myId !== runId) return;
+          if (normRepo(ghCurrentRepo) !== fullRepo) { hide(0); return; }
+          var elapsed = Math.floor((Date.now() - startMs) / 1000);
+          if (Date.now() - startMs > maxMs) {
+            paint(96, '⚠️ Pages build slow (' + elapsed + 's) — tap ↻ to refresh', { tempView: true });
+            return;
+          }
+  
+          var state = 'waiting';
+          var buildDone = false;
+          var buildErr = '';
+  
+          try {
+            var reqs = await Promise.all([
+              fetchJson('https://api.github.com/repos/' + fullRepo + '/pages/builds/latest?_t=' + Date.now()).catch(function () { return { ok: false, data: null }; }),
+              fetchJson('https://api.github.com/repos/' + fullRepo + '/actions/runs?per_page=6&_t=' + Date.now()).catch(function () { return { ok: false, data: null }; })
+            ]);
+            if (myId !== runId) return;
+  
+            var bRes = reqs[0];
+            var aRes = reqs[1];
+  
+            var actRun = null;
+            if (aRes && aRes.ok && aRes.data && Array.isArray(aRes.data.workflow_runs)) {
+              var runs = aRes.data.workflow_runs;
+              for (var i = 0; i < runs.length; i++) {
+                var r = runs[i];
+                var isPagesWf = /pages/i.test(String(r.name || '') + ' ' + String(r.path || ''));
+                if (!isPagesWf) continue;
+                if (commitSha && r.head_sha === commitSha) { actRun = r; break; }
+                if (!commitSha && r.created_at && Date.parse(r.created_at) >= pushedAt - 10000) { actRun = r; break; }
+              }
+            }
+  
+            if (actRun) {
+              sawActionsRun = true;
+              if (actRun.status === 'completed') {
+                if (actRun.conclusion === 'success') { buildDone = true; state = 'built'; }
+                else if (actRun.conclusion === 'failure' || actRun.conclusion === 'cancelled' || actRun.conclusion === 'timed_out') {
+                  buildErr = 'Pages build ' + actRun.conclusion;
+                }
+              } else if (actRun.status === 'in_progress') {
+                state = 'building';
+              } else {
+                state = 'queued';
+              }
+            }
+  
+            if (!buildDone && !buildErr && !sawActionsRun && bRes && bRes.ok && bRes.data) {
+              var b = bRes.data;
+              var isMine = commitSha
+                ? (b.commit && b.commit.indexOf(commitSha) === 0)
+                : (b.updated_at && Date.parse(b.updated_at) >= pushedAt - 5000);
+              if (isMine) {
+                if (b.status === 'built') { buildDone = true; state = 'built'; }
+                else if (b.status === 'errored') { buildErr = (b.error && b.error.message) || 'Pages build errored'; }
+                else if (b.status === 'building') { state = 'building'; }
+                else if (b.status === 'queued') { state = 'queued'; }
+              }
+            }
+          } catch (e) {}
+  
+          if (myId !== runId) return;
+  
+          if (buildErr) {
+            paint(100, '❌ ' + buildErr, { err: true, tempView: true });
+            toast('❌ ' + buildErr, 7000);
+            hide(7000);
+            return;
+          }
+  
+          if (buildDone) {
+            paint(98, '🌐 Pages built — syncing CDN…', { tempView: true });
+            try {
+              if (pagesUrl) {
+                await fetch(pagesUrl + (pagesUrl.indexOf('?') >= 0 ? '&' : '?') + '_ghr=' + Date.now(), { cache: 'reload', mode: 'no-cors' });
+              }
+            } catch (e) {}
+            await new Promise(function (r) { setTimeout(r, 1200); });
+            if (myId !== runId || normRepo(ghCurrentRepo) !== fullRepo) return;
+            paint(100, '✅ Pages Live (100%) — Hard refreshing…', { done: true, tempView: false });
+            setTimeout(function () {
+              if (myId !== runId || normRepo(ghCurrentRepo) !== fullRepo) return;
+              doHardRefresh(fullRepo, pagesUrl, filePath);
+              paint(100, '✅ Live GitHub Pages synced!', { done: true, tempView: false });
+              hide(4500);
+            }, 500);
+            return;
+          }
+  
+          var nextPct = state === 'building'
+            ? Math.min(96, Math.max(currentPct, 84 + Math.floor(elapsed / 4)))
+            : Math.min(84, Math.max(currentPct, 77 + Math.floor(elapsed / 3)));
+          var label = state === 'building'
+            ? ('⚙️ Pages building… (' + elapsed + 's)')
+            : (state === 'queued' ? ('⏳ Pages queued… (' + elapsed + 's)') : ('⏳ Waiting for Pages build… (' + elapsed + 's)'));
+          paint(nextPct, label, { tempView: true });
+          pollTimer = setTimeout(poll, 3500);
+        }
+  
+        pollTimer = setTimeout(poll, 2200);
+      }
+  
+      refBtn.addEventListener('click', function () {
+        var target = activeRepo || normRepo(ghCurrentRepo);
+        paint(100, '↻ Hard refreshing…', { done: true, tempView: false });
+        doHardRefresh(target, activePagesUrl, ghFilePath);
+        hide(2500);
+      });
+  
+      closeBtn.addEventListener('click', function () {
+        runId++;
+        clearTimers();
+        hide(0);
+      });
+  
+      window.__patchLoop = {
+        start: function (pct, msg, opts) {
+          runId++;
+          clearTimers();
+          activeRepo = normRepo(ghCurrentRepo);
+          paint(pct, msg, opts);
+        },
+        set: function (pct, msg, opts) {
+          if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
+          paint(pct, msg, opts);
+        },
+        onPushed: function (repo, branch, commitSha, filePath) {
+          runId++;
+          clearTimers();
+          var myId = runId;
+          trackPagesBuild(myId, repo, branch, commitSha, filePath);
+        },
+        finish: function (pct, msg, tempView) {
+          runId++;
+          clearTimers();
+          paint(pct || 100, msg || '✅ Complete', { done: true, tempView: !!tempView });
+          hide(3500);
+        },
+        fail: function (msg) {
+          runId++;
+          clearTimers();
+          paint(100, msg || '❌ Patch failed', { err: true, tempView: false });
+          hide(5000);
+        },
+        onRepoSwitch: function (repoName) {
+          var next = normRepo(repoName);
+          if (activeRepo && next && activeRepo !== next) {
+            runId++;
+            clearTimers();
+            activeRepo = next;
+            activePagesUrl = '';
+            hide(0);
+          }
+        }
+      };
+    })();
 
   // ── Code / Web View Toggle ────────────────────────────────────────────
   $codeView.addEventListener('input', (e) => {
@@ -3139,12 +3570,13 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     }
 
     function fire(tags) {
-      busy = true;
-      var saved = box.value, before = window._payloadSeq || 0, n = 0;
-            tags.forEach(function (t) { if (armedTags.indexOf(t) < 0) armedTags.push(t); });
-            box.value = (request + ' ' + armedTags.join(' ')).trim();
-      toast('⚡ Auto-patch: ' + tags.length + ' part(s) — payload copied, paste it to the AI');
-      payloadBtn.click();
+          busy = true;
+          var saved = box.value, before = window._payloadSeq || 0, n = 0;
+                tags.forEach(function (t) { if (armedTags.indexOf(t) < 0) armedTags.push(t); });
+                box.value = (request + ' ' + armedTags.join(' ')).trim();
+          if (window.__patchLoop) window.__patchLoop.set(25, '🏷️ ' + tags.length + ' part(s) matched — sending code…', { phase: 'tags' });
+          toast('⚡ Auto-patch: ' + tags.length + ' part(s) — payload copied, paste it to the AI');
+          payloadBtn.click();
       var iv = setInterval(function () {
         n++;
         if ((window._payloadSeq || 0) !== before || n > 50) {
@@ -3292,14 +3724,15 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     nutsBtn.className = 'btn';
     nutsBtn.textContent = '🥜';
     nutsBtn.title = 'Total nuts mode (OFF): auto-paste into the AI, keep it scrolled until the reply is complete, then apply the patch';
-    var nutsAnchor = document.getElementById('autoPatchBtn') || payloadBtn;
-    nutsAnchor.parentNode.insertBefore(nutsBtn, nutsAnchor.nextSibling);
-    function nutsPost(on) {
-      try { window.parent.postMessage({ nutsMode: on }, '*'); } catch (e) {}
-    }
-    function nutsApply(patchText, isFinal) {
-      clearTimeout(nutsTimer);
-      toast(isFinal ? '🥜 Reply finished: applying patch…' : '🥜 Making sure the reply is complete…', 3000);
+        var nutsAnchor = document.getElementById('autoPatchBtn') || payloadBtn;
+        nutsAnchor.parentNode.insertBefore(nutsBtn, nutsAnchor.nextSibling);
+        function nutsPost(on) {
+          try { window.parent.postMessage({ nutsMode: on }, '*'); } catch (e) {}
+        }
+        function nutsApply(patchText, isFinal) {
+          clearTimeout(nutsTimer);
+          if (window.__patchLoop) window.__patchLoop.set(45, isFinal ? '🥜 Patch received — applying…' : '🥜 Waiting for full AI patch…', { phase: 'receive' });
+          toast(isFinal ? '🥜 Reply finished: applying patch…' : '🥜 Making sure the reply is complete…', 3000);
       nutsTimer = setTimeout(function () {
         nutsTimer = 0;
         if (window.__NUTS !== true) return;
@@ -3346,7 +3779,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
             try { report += '\n\nCURRENT CODE (copy the OLD text from here exactly):\n\n' + liteSource(sourceContent, window._failOld); } catch (e) {}
           }
           report += '\n\nFix it and resend ONLY the failed block and any blocks after it, in the same combined format (OLD' + S + 'NEW inside one code block). Code blocks only, plus at most one plain sentence before them naming the confirmed cause.';
-          toast('🥜 Patch failed — sending the error to the AI (try ' + window._nutsErrTries + '/' + max + ')', 4000);
+                    if (window.__patchLoop) window.__patchLoop.set(38, '🥜 Auto-fixing patch (try ' + window._nutsErrTries + '/' + max + ')…', { phase: 'retry' });
+                    toast('🥜 Patch failed — sending the error to the AI (try ' + window._nutsErrTries + '/' + max + ')', 4000);
           setTimeout(function () {
             try { window.parent.postMessage({ sendToAI: report, nuts: true }, '*'); } catch (e) {}
                         try { var _dm = document.getElementById('errDismissBtn'); if (_dm) _dm.click(); $errOverlay.style.display = 'none'; } catch (e2) {}
@@ -3452,10 +3886,11 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         if (!found.length) return;
         var req = text.replace(/@[\w$-]+/g, ' ').replace(/\s+/g, ' ').trim();
         if (!req) req = window._apReq || ''; else window._apReq = req;
-                window._apTags = window._apTags || [];
-                found.forEach(function (t) { if (window._apTags.indexOf(t) < 0) window._apTags.push(t); });
-                box.value = (req + ' ' + window._apTags.join(' ')).trim();
-        payloadBtn.click();
+                        window._apTags = window._apTags || [];
+                        found.forEach(function (t) { if (window._apTags.indexOf(t) < 0) window._apTags.push(t); });
+                        box.value = (req + ' ' + window._apTags.join(' ')).trim();
+                if (window.__patchLoop) window.__patchLoop.set(25, '🏷️ AI requested ' + found.length + ' part(s) — sending code…', { phase: 'tags' });
+                payloadBtn.click();
         });
         })();
         
@@ -3515,12 +3950,17 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
                         else if (window.__shotBlob && window.__shotPending) window.__shotPending();
                         else if (window.__shotClear && window.__shotInfo) window.__shotClear();
             window._payloadSeq = (window._payloadSeq || 0) + 1;
-      setTimeout(() => { isInternalCopy = false; }, 1500);
-      toast(_idx ? "🧭 Index copied (no code) — paste to Claude, copy its reply — auto-patch does the rest" : "🚀 Payload Copied! Paste it into Claude.");
-      if (_hasTags || _auto) { var _bx = document.getElementById('aiInstruction'); _bx.value = _bx.value.replace(/\s*@[\w$-]+/g, '').trim(); }
-      if (_idx && window._autoArm) window._autoArm(instruction);
-      else if (!_hasTags && window._autoRelease) window._autoRelease();
-      document.getElementById('statusLeft').textContent = '🚀 Payload copied — paste into Claude, then Copy its reply';
+                  setTimeout(() => { isInternalCopy = false; }, 1500);
+                  if (window.__patchLoop) {
+                    if (_idx) window.__patchLoop.start(15, '🧭 Index payload sent — waiting for AI @parts…', { phase: 'index' });
+                    else if (_hasTags) window.__patchLoop.set(35, '📦 Code payload sent — waiting for AI patch…', { phase: 'code' });
+                    else window.__patchLoop.start(30, '🚀 Payload sent — waiting for AI patch…', { phase: 'code' });
+                  }
+                  toast(_idx ? "🧭 Index copied (no code) — paste to Claude, copy its reply — auto-patch does the rest" : "🚀 Payload Copied! Paste it into Claude.");
+                  if (_hasTags || _auto) { var _bx = document.getElementById('aiInstruction'); _bx.value = _bx.value.replace(/\s*@[\w$-]+/g, '').trim(); }
+                  if (_idx && window._autoArm) window._autoArm(instruction);
+                  else if (!_hasTags && window._autoRelease) window._autoRelease();
+                  document.getElementById('statusLeft').textContent = '🚀 Payload copied — paste into Claude, then Copy its reply';
     } catch (err) { toast("❌ Failed to copy payload: " + ((err && (err.name + ': ' + err.message)) || err), 7000); }
   });
 
@@ -3560,10 +4000,11 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     }
 
     if (window._patchGuardBusy) {
-          toast('⏳ Previous patch is still verifying/pushing…', 3000);
-          return;
-        }
-        window._patchGuardBusy = true;
+              toast('⏳ Previous patch is still verifying…', 3000);
+              return;
+            }
+            window._patchGuardBusy = true;
+            if (window.__patchLoop) window.__patchLoop.set(52, '🔍 Validating patch (' + blocks.length + ' block' + (blocks.length > 1 ? 's' : '') + ')…', { phase: 'validate' });
     
         function checkJsSyntax(code, isMod) {
           try {
@@ -3768,14 +4209,15 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
             }
           }
     
-          const dry = dryRunAndValidatePatch(blocks);
-          if (!dry.ok) {
-            ind.textContent = '📋 Patch: Ready';
-            ind.className = '';
-            showErr(dry.err);
-            toast('🚫 Patch blocked by hardcore safety guard — nothing changed', 5000);
-            return;
-          }
+          var dry = dryRunAndValidatePatch(blocks);
+                    if (!dry.ok) {
+                      ind.textContent = '📋 Patch: Ready';
+                      ind.className = '';
+                      if (window.__patchLoop) window.__patchLoop.fail('❌ Patch blocked by safety guard');
+                      showErr(dry.err);
+                      toast('🚫 Patch blocked by hardcore safety guard — nothing changed', 5000);
+                      return;
+                    }
     
           const prePatchSource = sourceContent;
           const preUndoLen     = undoStack.length;
@@ -3789,35 +4231,38 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
           }
     
           if (!allOk) {
-            sourceContent = prePatchSource;
-            undoStack.length = preUndoLen;
-            redoStack = [];
-            document.getElementById('undoBtn').disabled = (undoStack.length === 0);
-            document.getElementById('redoBtn').disabled = true;
-            render(sourceContent);
-            if (fileHandle) await nativeSilentSave(sourceContent);
-            ind.textContent = '📋 Patch: Ready';
-            ind.className = '';
-            return;
-          }
+                      sourceContent = prePatchSource;
+                      undoStack.length = preUndoLen;
+                      redoStack = [];
+                      document.getElementById('undoBtn').disabled = (undoStack.length === 0);
+                      document.getElementById('redoBtn').disabled = true;
+                      render(sourceContent);
+                      if (fileHandle) await nativeSilentSave(sourceContent);
+                      ind.textContent = '📋 Patch: Ready';
+                      ind.className = '';
+                      if (window.__patchLoop) window.__patchLoop.fail('❌ Patch apply failed — rolled back');
+                      return;
+                    }
     
           ind.textContent = '🛡️ Verifying…';
-          const rt = await verifyPreviewRuntime(preErrSigs);
-          if (!rt.ok) {
-            sourceContent = prePatchSource;
-            undoStack.length = preUndoLen;
-            redoStack = [];
-            document.getElementById('undoBtn').disabled = (undoStack.length === 0);
-            document.getElementById('redoBtn').disabled = true;
-            render(sourceContent);
-            if (fileHandle) await nativeSilentSave(sourceContent);
-            ind.textContent = '📋 Patch: Ready';
-            ind.className = '';
-            const errTxt = rt.errs.slice(0, 4).map(function (e) { return e.m + (e.l ? ' (L' + e.l + ')' : ''); }).join('\n');
-            showErr('🚫 RUNTIME ERROR AFTER PATCH — ROLLED BACK & PUSH BLOCKED\n\n' + errTxt + '\n\nPrevious working code has been restored. Nothing was pushed to GitHub.');
-            toast('🚫 Runtime error detected — rolled back, NOT pushed!', 6000);
-            return;
-          }
+                    if (window.__patchLoop) window.__patchLoop.set(62, 'Temp View active — verifying runtime…', { phase: 'verify', tempView: true });
+                    var rt = await verifyPreviewRuntime(preErrSigs);
+                    if (!rt.ok) {
+                      sourceContent = prePatchSource;
+                      undoStack.length = preUndoLen;
+                      redoStack = [];
+                      document.getElementById('undoBtn').disabled = (undoStack.length === 0);
+                      document.getElementById('redoBtn').disabled = true;
+                      render(sourceContent);
+                      if (fileHandle) await nativeSilentSave(sourceContent);
+                      ind.textContent = '📋 Patch: Ready';
+                      ind.className = '';
+                      if (window.__patchLoop) window.__patchLoop.fail('❌ Runtime error — rolled back');
+                      var errTxt = rt.errs.slice(0, 4).map(function (e) { return e.m + (e.l ? ' (L' + e.l + ')' : ''); }).join('\n');
+                      showErr('🚫 RUNTIME ERROR AFTER PATCH — ROLLED BACK & PUSH BLOCKED\n\n' + errTxt + '\n\nPrevious working code has been restored. Nothing was pushed to GitHub.');
+                      toast('🚫 Runtime error detected — rolled back, NOT pushed!', 6000);
+                      return;
+                    }
     
           pendingOldCode = null;
           if (window._autoRearm) window._autoRearm();
@@ -3826,31 +4271,36 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
           const canAutoPush = !!(ghToken && targetRepo && window._loadedRepo && window._loadedRepo === targetRepo && ghCurrentRepo === targetRepo);
                     if (canAutoPush) {
                       clearTimeout(window._nutsPushTimer);
-                      const runPush = async () => {
-                        if (ghCurrentRepo !== targetRepo || window._loadedRepo !== targetRepo) return;
-                        ind.textContent = '⬆ Auto-Pushing…';
-                        const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
-                        const pushed = await ghPushFile(`Auto-push verified patch (${blocks.length} block${blocks.length > 1 ? 's' : ''}) — ${ts}`);
-                        ind.textContent = '📋 Patch: Ready';
-                        ind.className = pushed ? 'active' : '';
-                        if (pushed) {
-                          document.getElementById('statusLeft').textContent = `🚀 Verified & Auto-Pushed @ ${new Date().toLocaleTimeString()}`;
-                        }
-                      };
-                      if (window.__NUTS === true) {
-                        ind.textContent = '⏳ Push queued (15s)…';
-                        ind.className = 'receiving';
-                        toast('🥜 Patch applied — auto-pushing in 15s unless another patch lands', 3500);
-                        window._nutsPushTimer = setTimeout(runPush, 15000);
-                      } else {
-                        await runPush();
-                      }
-                    } else {
-            ind.textContent = '📋 Patch: Ready';
-            ind.className = 'active';
-            document.getElementById('statusLeft').textContent = `✨ Patch verified & applied @ ${new Date().toLocaleTimeString()}`;
-            if (blocks.length > 1) toast(`⚡ ${blocks.length} verified patches applied!`);
-          }
+                      var blockCount = blocks.length;
+                                            var runPush = async function () {
+                                              if (ghCurrentRepo !== targetRepo || window._loadedRepo !== targetRepo) return;
+                                              ind.textContent = '⬆ Auto-Pushing…';
+                                              var ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
+                                              var pushed = await ghPushFile(`Auto-push verified patch (${blockCount} block${blockCount > 1 ? 's' : ''}) — ${ts}`);
+                                              ind.textContent = '📋 Patch: Ready';
+                                              ind.className = pushed ? 'active' : '';
+                                              if (pushed) {
+                                                document.getElementById('statusLeft').textContent = `🚀 Verified & Auto-Pushed @ ${new Date().toLocaleTimeString()}`;
+                                              }
+                                            };
+                                            if (window.__NUTS === true) {
+                                              ind.textContent = '⏳ Push queued (15s)…';
+                                              ind.className = 'receiving';
+                                              if (window.__patchLoop) window.__patchLoop.set(66, 'Push queued (15s) in background…', { phase: 'push-wait', tempView: true });
+                                              toast('🥜 Temp View live — auto-pushing in 15s unless another patch lands', 3500);
+                                              window._nutsPushTimer = setTimeout(runPush, 15000);
+                                            } else {
+                                              ind.textContent = '⬆ Auto-Pushing…';
+                                              if (window.__patchLoop) window.__patchLoop.set(68, 'Pushing in background…', { phase: 'push', tempView: true });
+                                              setTimeout(runPush, 0);
+                                            }
+                                          } else {
+                                  ind.textContent = '📋 Patch: Ready';
+                                  ind.className = 'active';
+                                  if (window.__patchLoop) window.__patchLoop.finish(100, '✅ Patch applied locally (100%)', false);
+                                  document.getElementById('statusLeft').textContent = `✨ Patch verified & applied @ ${new Date().toLocaleTimeString()}`;
+                                  if (blocks.length > 1) toast(`⚡ ${blocks.length} verified patches applied!`);
+                                }
         } finally {
           window._patchGuardBusy = false;
         }
@@ -4084,11 +4534,14 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         if (!window._lsWarned) { window._lsWarned = true; toast('⚠️ File too big for local backup — push to GitHub to save', 5000); }
       }
       if (isCodeMode) {
-        $codeView.value = src; flash(); updateStatusBar();
-      } else {
-        try { $pv.srcdoc = (window.__aiProbe ? window.__aiProbe(src) : src); } catch(e) {}
-        flash(); updateStatusBar();
-      }
+              $codeView.value = src; flash(); updateStatusBar();
+            } else {
+              try {
+                if ($pv.hasAttribute('src')) $pv.removeAttribute('src');
+                $pv.srcdoc = (window.__aiProbe ? window.__aiProbe(src) : src);
+              } catch(e) {}
+              flash(); updateStatusBar();
+            }
     }, 100);
   }
 
