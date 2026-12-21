@@ -880,6 +880,7 @@ html.in-pv #patchLoopWrap { display: none !important; }
 
 <!-- CMP_GATE_STYLE_START -->
 <style id="cmp-gate-style">
+/* ── Traffic-Light Payload Button ── */
 html:root body.compact-layout #controlBar #payloadBtn {
   background: #ff2e5b !important;
   color: #ffffff !important;
@@ -914,6 +915,236 @@ html:root body.compact-layout #controlBar #payloadBtn.ng-off {
 @keyframes ngPulse {
   from { filter: brightness(0.84); }
   to   { filter: brightness(1.18); }
+}
+
+/* ── Lightshot-Style Leaf Button (placed directly before ▲) ── */
+html:root body.compact-layout #controlBar #leafShotBtn {
+  background: #9333ea !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  flex: 0 0 auto !important;
+  min-width: 34px !important;
+  padding: 0 10px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  position: relative !important;
+  gap: 3px !important;
+  cursor: pointer !important;
+}
+html:root body.compact-layout #controlBar #leafShotBtn svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  pointer-events: none;
+}
+html:root body.compact-layout #controlBar #leafShotBtn.ls-open {
+  background: #38bdf8 !important;
+  color: #000432 !important;
+  -webkit-text-fill-color: #000432 !important;
+}
+html:root body.compact-layout #controlBar #leafShotBtn.ls-marked {
+  background: #d946ef !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  box-shadow: inset 0 -3px 0 #00f58a !important;
+}
+html:root body.compact-layout #controlBar #leafShotBtn .ls-badge {
+  display: none;
+  font: 800 9px/1 'JetBrains Mono', monospace;
+  background: #00f58a;
+  color: #000432;
+  -webkit-text-fill-color: #000432;
+  padding: 1px 4px;
+  border-radius: 999px;
+}
+html:root body.compact-layout #controlBar #leafShotBtn.ls-marked .ls-badge {
+  display: inline-block;
+}
+
+/* ── Lightshot-Style Overlay & Toolbars ── */
+#lsOverlay {
+  position: fixed;
+  z-index: 99980;
+  display: none;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: crosshair;
+  font-family: 'JetBrains Mono', ui-monospace, Consolas, sans-serif;
+}
+#lsOverlay.open { display: block; }
+#lsScrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.56);
+  pointer-events: none;
+}
+#lsOverlay.has-sel #lsScrim { display: none; }
+#lsIntroHint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(10, 12, 34, 0.92);
+  color: #ffffff;
+  border: 1px solid rgba(168, 85, 247, 0.8);
+  padding: 9px 16px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+#lsOverlay.has-sel #lsIntroHint { display: none; }
+
+#lsSelBox {
+  position: absolute;
+  display: none;
+  border: 1.5px dashed #ffffff;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.56);
+  box-sizing: border-box;
+  cursor: move;
+}
+#lsOverlay.has-sel #lsSelBox { display: block; }
+#lsOverlay.tool-draw #lsSelBox { cursor: crosshair; }
+#lsOverlay.tool-text #lsSelBox { cursor: text; }
+
+#lsCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#lsDimTag {
+  position: absolute;
+  top: -24px;
+  left: 0;
+  background: rgba(10, 12, 34, 0.92);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ls-hdl {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: #ffffff;
+  border: 1.5px solid #000432;
+  border-radius: 2px;
+  z-index: 4;
+}
+.ls-hdl[data-h="nw"] { left: -5px; top: -5px; cursor: nwse-resize; }
+.ls-hdl[data-h="n"]  { left: calc(50% - 4.5px); top: -5px; cursor: ns-resize; }
+.ls-hdl[data-h="ne"] { right: -5px; top: -5px; cursor: nesw-resize; }
+.ls-hdl[data-h="e"]  { right: -5px; top: calc(50% - 4.5px); cursor: ew-resize; }
+.ls-hdl[data-h="se"] { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.ls-hdl[data-h="s"]  { left: calc(50% - 4.5px); bottom: -5px; cursor: ns-resize; }
+.ls-hdl[data-h="sw"] { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.ls-hdl[data-h="w"]  { left: -5px; top: calc(50% - 4.5px); cursor: ew-resize; }
+
+/* Lightshot Right Annotation Bar & Bottom Action Bar */
+#lsDrawBar, #lsActBar {
+  position: absolute;
+  display: none;
+  background: rgba(14, 16, 36, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  border-radius: 8px;
+  padding: 4px;
+  gap: 3px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);
+  z-index: 10;
+}
+#lsDrawBar { flex-direction: column; align-items: center; }
+#lsActBar  { flex-direction: row; align-items: center; }
+#lsOverlay.has-sel #lsDrawBar,
+#lsOverlay.has-sel #lsActBar { display: flex; }
+
+.ls-tbtn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font: 700 11px/1 'JetBrains Mono', monospace;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.ls-tbtn:hover { background: rgba(255, 255, 255, 0.14); color: #ffffff; }
+.ls-tbtn.on {
+  background: rgba(168, 85, 247, 0.34);
+  border-color: #c084fc;
+  color: #ffffff;
+}
+.ls-tbtn svg { width: 15px; height: 15px; pointer-events: none; }
+.ls-tbtn.ls-go {
+  width: auto;
+  padding: 0 10px;
+  gap: 5px;
+  background: #00f58a;
+  color: #000432;
+  border-color: #00f58a;
+}
+.ls-tbtn.ls-go:hover { filter: brightness(1.1); background: #00f58a; color: #000432; }
+.ls-tbtn.ls-cancel { color: #ff6b8b; }
+.ls-tbtn.ls-cancel:hover { background: rgba(255, 46, 91, 0.2); color: #ff2e5b; }
+.ls-swatch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid #ffffff;
+  pointer-events: none;
+}
+#lsColorPop {
+  position: absolute;
+  right: 38px;
+  bottom: 0;
+  display: none;
+  gap: 5px;
+  background: rgba(14, 16, 36, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 8px;
+  padding: 5px 7px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+}
+#lsColorPop.open { display: flex; }
+.ls-col {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
+  cursor: pointer;
+  padding: 0;
+}
+.ls-col:hover { transform: scale(1.18); }
+
+#lsTextEditor {
+  position: absolute;
+  z-index: 15;
+  display: none;
+  min-width: 110px;
+  max-width: 280px;
+  background: rgba(8, 10, 28, 0.92);
+  border: 1.5px solid #ffffff;
+  border-radius: 5px;
+  padding: 3px 7px;
+  font: 700 13px/1.2 'JetBrains Mono', monospace;
+  outline: none;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
 }
 </style>
 <!-- CMP_GATE_STYLE_END -->
@@ -5846,7 +6077,11 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   var HARDCODED_KEY  = "";
   var DETECTED_DB_URL= "https://system-data-bf026-default-rtdb.asia-southeast1.firebasedatabase.app";
 
-  // Ordered fastest-first; each model gets its exact supported minimal/low thinking config
+  var STYLE_OPEN_RE  = new RegExp('<sty' + 'le\\b', 'i');
+  var STYLE_CLOSE_RE = new RegExp('<\\/sty' + 'le>', 'i');
+  var SCRIPT_OPEN_RE = new RegExp('<scr' + 'ipt\\b', 'i');
+  var SCRIPT_CLOSE_RE= new RegExp('<\\/scr' + 'ipt>', 'i');
+
   var MODEL_PROFILES = [
     { id: 'gemini-3.5-flash-lite', thinking: { thinkingLevel: 'MINIMAL' } },
     { id: 'gemini-helium',         thinking: { thinkingLevel: 'MINIMAL' } },
@@ -5860,20 +6095,21 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   var DEBOUNCE_MS      = 450;
   var MIN_WARM_CHARS   = 3;
   var MAX_SRC_CHARS    = 360000;
-  var MAX_SLICE_LINES  = 580;
+  var MAX_SLICE_LINES  = 640;
   var SLICE_PAD        = 6;
-  var CACHE_REWARM_MS  = 270000; // 4.5 min (inside Gemini's 5-min implicit cache window)
+  var CACHE_REWARM_MS  = 270000;
 
   var SYS_PROMPT = [
     'You are an Ultra-Fast Silent Neural Prompt & Slice Compiler inside a live single-file web IDE (CMP).',
-    'Convert a raw human request (Hindi, Hinglish, English, or shorthand) into a concise, zero-ambiguity engineering specification AND pinpoint EVERY exact line range in the numbered source file needed to execute the change in ONE SHOT.',
+    'Convert a raw human request (Hindi, Hinglish, English, or shorthand) — plus any Lightshot visual UI selection, arrows/boxes/text notes, and annotated screenshot if attached — into a concise, zero-ambiguity engineering specification AND pinpoint EVERY exact line range in the numbered source file needed to execute the change in ONE SHOT.',
     'HARD RULES:',
-    '1. NEVER ask questions or stall. Resolve all implicit intent directly from the source code, live DOM, and runtime errors.',
-    '2. Keep neural_spec ultra-dense and crisp: exact DOM IDs, CSS selectors (flag overriding !important rules like SIGPILL if relevant), JS function/variable names, and exact behavior.',
-    '3. In target_ranges, list EVERY exact L-number range needed for editing and exact OLD context (HTML + CSS + JS + init hooks).',
-    '4. In search_anchors, list 2 to 6 exact unique substrings from the file that must exist in the slices.',
-    '5. In safety_invariants, list brief concrete guardrails (e.g. keep IDs/listeners, use var in re-executed blocks).',
-    '6. Output ONLY valid JSON matching the schema.'
+    '1. NEVER ask questions or stall. Resolve all implicit intent directly from the source code, live DOM, visual annotations, and runtime errors.',
+    '2. When a Lightshot visual marking or annotated image is attached, prioritize the exact marked/pointed UI elements, their CSS rules (explicitly calling out overriding !important rules like SIGPILL if relevant), and their JS handlers.',
+    '3. Keep neural_spec ultra-dense and crisp: exact DOM IDs, exact CSS selectors, exact JS function/variable names, and exact target behavior.',
+    '4. In target_ranges, list EVERY exact L-number range needed for editing and exact OLD context (HTML + CSS + JS + init hooks).',
+    '5. In search_anchors, list 2 to 6 exact unique substrings from the file that must exist in the slices.',
+    '6. In safety_invariants, list brief concrete guardrails (e.g. preserve IDs/listeners, use var in re-executed blocks).',
+    '7. Output ONLY valid JSON matching the schema.'
   ].join('\n');
 
   var RESPONSE_SCHEMA = {
@@ -5912,14 +6148,26 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     lastError: '',
     passThroughOnce: false,
     busyClick: false,
-    // Local RAM numbered-source cache + remote KV hot-cache tracker
     numCache: { sig: '', text: '', lines: [] },
     warmState: { sig: '', model: '', at: 0, cachedTokens: 0, inflight: false }
   };
 
+  // Active Lightshot visual selection + exact extracted DOM/code context (text-only clipboard, multimodal internal compile)
+  var lsState = {
+    active: false,
+    sig: '',
+    rect: null,
+    annotations: [],
+    elements: [],
+    localRanges: [],
+    anchors: [],
+    visualReport: '',
+    imageB64: null
+  };
+
   try { ng.pinnedModel = (localStorage.getItem(MODEL_STORAGE) || '').trim(); } catch (e) {}
 
-  ['cmpGateOverlay', 'cmpGatePickBanner'].forEach(function (id) {
+  ['cmpGateOverlay', 'cmpGatePickBanner', 'lsOverlay'].forEach(function (id) {
     var oldEl = document.getElementById(id);
     if (oldEl && oldEl.parentNode) oldEl.parentNode.removeChild(oldEl);
   });
@@ -6054,7 +6302,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
   function buildCacheKey(promptText) {
     var src = getRawSource();
-    return getSourceSig(src) + '|' + String(promptText || '').trim();
+    return getSourceSig(src) + '|' + (lsState.active ? lsState.sig : 'no-ls') + '|' + String(promptText || '').trim();
   }
 
   function setBtnState(mode, titleText) {
@@ -6063,6 +6311,37 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     btn.classList.remove('gate-locked', 'gate-ready', 'ng-typing', 'ng-warming', 'ng-working', 'ng-ready', 'ng-off');
     if (mode) btn.classList.add(mode);
     if (titleText) btn.title = titleText;
+  }
+
+  function refreshLeafBtnVisual(isOpen) {
+    var lbtn = document.getElementById('leafShotBtn');
+    if (!lbtn) return;
+    lbtn.classList.toggle('ls-open', !!isOpen);
+    lbtn.classList.toggle('ls-marked', !isOpen && lsState.active);
+    var badge = lbtn.querySelector('.ls-badge');
+    if (badge) badge.textContent = lsState.active ? String(lsState.localRanges.length || lsState.elements.length || '✓') : '';
+    if (lsState.active) {
+      lbtn.title = '🍃 Lightshot UI target LOCKED (' + lsState.elements.length + ' element(s), ' + lsState.localRanges.length + ' code slice(s)) — Click to edit, Right-click to clear';
+    } else {
+      lbtn.title = '🍃 Lightshot UI Marker — Mark UI area + draw arrows/notes to inject exact code into payload (no image paste)';
+    }
+  }
+
+  function clearLightshotState(silent) {
+    lsState.active = false;
+    lsState.sig = '';
+    lsState.rect = null;
+    lsState.annotations = [];
+    lsState.elements = [];
+    lsState.localRanges = [];
+    lsState.anchors = [];
+    lsState.visualReport = '';
+    lsState.imageB64 = null;
+    refreshLeafBtnVisual(false);
+    refreshBtnVisual();
+    if (!silent && typeof window.toast === 'function') {
+      window.toast('🍃 Lightshot UI marking cleared', 1800);
+    }
   }
 
   function isRepoHot() {
@@ -6080,28 +6359,37 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var inp = document.getElementById('aiInstruction');
     var txt = inp ? (inp.value || '').trim() : '';
     var hotTag = isRepoHot() ? (' 🔥 Hot-Cached (' + ng.warmState.model + ')') : '';
+    var visTag = lsState.active ? (' + 🍃 UI Marked') : '';
 
-    if (!txt) {
-      setBtnState('', '🔴 Idle' + hotTag + ' — Type your prompt to auto-compile 1-Shot Payload');
+    if (!txt && !lsState.active) {
+      setBtnState('', '🔴 Idle' + hotTag + ' — Type your prompt or click 🍃 to mark UI');
       return;
     }
-    var k = buildCacheKey(txt);
+    var effPrompt = txt || buildFallbackPromptFromVisual();
+    var k = buildCacheKey(effPrompt);
     if (ng.cache && ng.cache.key === k) {
       var cHit = ng.cache.cachedTokens ? (' · ' + ng.cache.cachedTokens + ' tok cache hit') : '';
-      setBtnState('ng-ready', '🟢 READY (' + ng.cache.model + ', ' + ng.cache.ms + 'ms, ' + ng.cache.slicesCount + ' slice(s)' + cHit + ') — click ▲ to copy');
+      setBtnState('ng-ready', '🟢 READY (' + ng.cache.model + ', ' + ng.cache.ms + 'ms, ' + ng.cache.slicesCount + ' slice(s)' + visTag + cHit + ') — click ▲ to copy');
     } else if (ng.inflightPromise && ng.inflightKey === k) {
-      setBtnState(ng.busyClick ? 'ng-working' : 'ng-warming', '🟡 Compiling' + (ng.pinnedModel ? (' via ' + ng.pinnedModel) : '') + '…');
+      setBtnState(ng.busyClick ? 'ng-working' : 'ng-warming', '🟡 Compiling' + (ng.pinnedModel ? (' via ' + ng.pinnedModel) : '') + visTag + '…');
     } else if (ng.typingPending) {
-      setBtnState('ng-typing', '🟡 Typing' + hotTag + ' — pause briefly to auto-compile');
+      setBtnState('ng-typing', '🟡 Typing' + hotTag + visTag + ' — pause briefly to auto-compile');
     } else if (ng.lastError) {
       setBtnState('', '🔴 Compile error (' + ng.lastError + ') — click ▲ to retry or fallback to V5');
     } else {
-      setBtnState('', '🔴 Not compiled yet' + hotTag + ' — click ▲ to compile & copy');
+      setBtnState('', '🔴 ' + (lsState.active ? 'UI marked — type your change & press ▲' : 'Not compiled yet' + hotTag));
     }
   }
 
+  function buildFallbackPromptFromVisual() {
+    if (!lsState.active) return '';
+    var notes = lsState.annotations.filter(function (a) { return a.type === 'text' && a.text; }).map(function (a) { return a.text; });
+    if (notes.length) return notes.join('; ');
+    return '';
+  }
+
   function shouldBypassPrompt(txt) {
-    if (!txt) return true;
+    if (!txt) return !lsState.active;
     if (txt.indexOf('=>') >= 0) return true;
     if (/(?:^|\s)@(?:raw|code|fresh|part\d+)\b/i.test(txt)) return true;
     return false;
@@ -6149,23 +6437,864 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     } catch (e) { return ''; }
   }
 
-  function buildRequestBody(profile, staticPrefix, dynamicSuffix, maxTokens) {
+  // ── Lightshot DOM Forensics + Exact Local Source Line Mapper ──
+  function ownTextOf(el) {
+    try {
+      return Array.prototype.filter.call(el.childNodes, function (n) { return n.nodeType === 3; })
+        .map(function (n) { return n.nodeValue; }).join(' ').replace(/\s+/g, ' ').trim();
+    } catch (e) { return ''; }
+  }
+
+  function classesOfEl(el) {
+    return (typeof el.className === 'string' ? el.className : '').trim().split(/\s+/).filter(Boolean);
+  }
+
+  function selectorOf(el) {
+    if (!el || !el.tagName) return '';
+    var s = el.tagName.toLowerCase();
+    if (el.id) s += '#' + el.id;
+    var cls = classesOfEl(el).slice(0, 3);
+    if (cls.length) s += '.' + cls.join('.');
+    return s;
+  }
+
+  function findZonesInLines(lines) {
+    var zones = new Array(lines.length);
+    var cur = 'html';
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      if (cur === 'html') {
+        if (STYLE_OPEN_RE.test(ln)) {
+          zones[i] = 'css';
+          if (!STYLE_CLOSE_RE.test(ln)) cur = 'css';
+          continue;
+        }
+        if (SCRIPT_OPEN_RE.test(ln)) {
+          zones[i] = 'js';
+          if (!SCRIPT_CLOSE_RE.test(ln)) cur = 'js';
+          continue;
+        }
+        zones[i] = 'html';
+      } else if (cur === 'css') {
+        zones[i] = 'css';
+        if (STYLE_CLOSE_RE.test(ln)) cur = 'html';
+      } else if (cur === 'js') {
+        zones[i] = 'js';
+        if (SCRIPT_CLOSE_RE.test(ln)) cur = 'html';
+      }
+    }
+    return zones;
+  }
+
+  function expandBraceBlock(lines, startIdx, maxForward) {
+    var depth = 0, opened = false;
+    var limit = Math.min(lines.length - 1, startIdx + (maxForward || 45));
+    for (var i = startIdx; i <= limit; i++) {
+      var s = lines[i];
+      for (var c = 0; c < s.length; c++) {
+        if (s[c] === '{') { depth++; opened = true; }
+        else if (s[c] === '}') {
+          depth--;
+          if (opened && depth <= 0) return i + 1;
+        }
+      }
+    }
+    return Math.min(lines.length, startIdx + 12);
+  }
+
+  function mapElementsToExactSourceRanges(els, src) {
+    var numbered = getNumberedCached(src);
+    var lines = numbered.lines;
+    var zones = findZonesInLines(lines);
+    var ranges = [];
+    var anchors = [];
+    var seenAnchors = {};
+    var genericCls = /^(btn|active|on|off|show|open|hidden|disabled|selected|flex|grid|row|col|card|item|wrap|box|icon|text|title|label|main|primary|secondary|danger|ok|warn|err)$/i;
+
+    function addAnchor(tok) {
+      var t = String(tok || '').trim();
+      if (t.length < 3 || seenAnchors[t]) return;
+      seenAnchors[t] = 1;
+      anchors.push(t);
+    }
+
+    function addRange(s, e, reason) {
+      ranges.push({
+        start: Math.max(1, s),
+        end: Math.min(lines.length, Math.max(s, e)),
+        reason: reason
+      });
+    }
+
+    function escapeReg(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+    for (var eIdx = 0; eIdx < els.length; eIdx++) {
+      var info = els[eIdx];
+      var id = info.id;
+      var clsList = info.classes || [];
+      var txt = info.text || '';
+
+      if (id) {
+        addAnchor(id);
+        var idHtmlRe = new RegExp('id\\s*=\\s*["\']' + escapeReg(id) + '["\']');
+        var idCssRe  = new RegExp('#' + escapeReg(id) + '(?![\\w-])');
+        var idJsRe   = new RegExp('["\'#]' + escapeReg(id) + '["\'\\s.#:\\[]');
+        var htmlHits = 0, cssHits = 0, jsHits = 0;
+
+        for (var i = 0; i < lines.length; i++) {
+          var ln = lines[i];
+          if (ln.indexOf(id) < 0) continue;
+          var z = zones[i];
+          if (z === 'html' && htmlHits < 2 && idHtmlRe.test(ln)) {
+            addRange(i + 1 - 4, i + 1 + 10, 'UI HTML #' + id);
+            htmlHits++;
+          } else if (z === 'css' && cssHits < 6 && idCssRe.test(ln)) {
+            var cEnd = expandBraceBlock(lines, i, 35);
+            addRange(i + 1 - 1, cEnd + 1, 'UI CSS #' + id);
+            cssHits++;
+          } else if (z === 'js' && jsHits < 4 && idJsRe.test(ln)) {
+            var jEnd = (ln.indexOf('{') >= 0) ? expandBraceBlock(lines, i, 30) : (i + 1 + 10);
+            addRange(i + 1 - 3, jEnd, 'UI JS #' + id);
+            jsHits++;
+          }
+        }
+      }
+
+      for (var cIdx = 0; cIdx < clsList.length && cIdx < 4; cIdx++) {
+        var c = clsList[cIdx];
+        if (c.length < 3 || genericCls.test(c)) continue;
+        addAnchor('.' + c);
+        var clsCssRe  = new RegExp('\\.' + escapeReg(c) + '(?![\\w-])');
+        var clsHtmlRe = new RegExp('class\\s*=\\s*["\'][^"\']*\\b' + escapeReg(c) + '\\b');
+        var cCssHits = 0, cHtmlHits = 0;
+        for (var j = 0; j < lines.length; j++) {
+          var cln = lines[j];
+          if (cln.indexOf(c) < 0) continue;
+          var cz = zones[j];
+          if (cz === 'css' && cCssHits < 4 && clsCssRe.test(cln)) {
+            addRange(j + 1 - 1, expandBraceBlock(lines, j, 28) + 1, 'UI CSS .' + c);
+            cCssHits++;
+          } else if (cz === 'html' && cHtmlHits < 2 && clsHtmlRe.test(cln)) {
+            addRange(j + 1 - 3, j + 1 + 8, 'UI HTML .' + c);
+            cHtmlHits++;
+          }
+        }
+      }
+
+      if (txt && txt.length >= 4 && txt.length <= 45) {
+        addAnchor(txt);
+        var tHits = 0;
+        for (var k = 0; k < lines.length && tHits < 2; k++) {
+          if (lines[k].indexOf(txt) >= 0) {
+            addRange(k + 1 - 4, k + 1 + 8, 'UI Text "' + txt.slice(0, 24) + '"');
+            tHits++;
+          }
+        }
+      }
+    }
+
+    return { ranges: ranges, anchors: anchors.slice(0, 10) };
+  }
+
+  function inspectLightshotArea(rect, annotations) {
+    var pv = document.getElementById('preview');
+    var doc = null, win = null;
+    try { doc = pv ? pv.contentDocument : null; win = pv ? pv.contentWindow : null; } catch (e) {}
+
+    var skipRe = /^(SCRIPT|STYLE|LINK|META|BR|NOSCRIPT|HTML|HEAD|BODY|PATH|G)$/;
+    var picked = [];
+    var pickedSet = [];
+
+    function pushEl(el, viaNote) {
+      if (!el || !el.tagName || skipRe.test(el.tagName.toUpperCase())) return;
+      if (el.tagName.toUpperCase() === 'SVG' && el.parentElement && /^(BUTTON|A)$/i.test(el.parentElement.tagName)) {
+        el = el.parentElement;
+      }
+      var idx = pickedSet.indexOf(el);
+      if (idx >= 0) {
+        if (viaNote && picked[idx].via.indexOf(viaNote) < 0) picked[idx].via.push(viaNote);
+        return;
+      }
+      pickedSet.push(el);
+      picked.push({ el: el, via: viaNote ? [viaNote] : [] });
+    }
+
+    if (doc && doc.body && win) {
+      // 1. Highest priority: elements directly pointed at by Arrows, Boxes, Text notes, or Pen/Marker strokes
+      annotations.forEach(function (a, idx) {
+        try {
+          if (a.type === 'arrow') {
+            pushEl(doc.elementFromPoint(rect.x + a.x2, rect.y + a.y2), 'Arrow#' + (idx + 1) + ' tip');
+            pushEl(doc.elementFromPoint(rect.x + a.x1, rect.y + a.y1), 'Arrow#' + (idx + 1) + ' start');
+          } else if (a.type === 'rect') {
+            var cx = rect.x + Math.min(a.x1, a.x2) + Math.abs(a.x2 - a.x1) / 2;
+            var cy = rect.y + Math.min(a.y1, a.y2) + Math.abs(a.y2 - a.y1) / 2;
+            pushEl(doc.elementFromPoint(cx, cy), 'Box#' + (idx + 1));
+          } else if (a.type === 'text') {
+            pushEl(doc.elementFromPoint(rect.x + a.x, rect.y + a.y), 'Note "' + a.text + '"');
+          } else if ((a.type === 'pen' || a.type === 'marker') && a.pts && a.pts.length) {
+            var mid = a.pts[Math.floor(a.pts.length / 2)];
+            pushEl(doc.elementFromPoint(rect.x + mid.x, rect.y + mid.y), a.type + '#' + (idx + 1));
+          }
+        } catch (e) {}
+      });
+
+      // 2. Elements inside or tightly enclosing the Lightshot selection box
+      var all = doc.body.querySelectorAll('*');
+      var host = null, hostArea = Infinity;
+      var bx1 = rect.x, by1 = rect.y, bx2 = rect.x + rect.w, by2 = rect.y + rect.h;
+      var boxArea = Math.max(1, rect.w * rect.h);
+
+      for (var i = 0; i < all.length && i < 4500; i++) {
+        var el = all[i];
+        if (skipRe.test(el.tagName.toUpperCase())) continue;
+        var r = el.getBoundingClientRect();
+        if (r.width < 3 || r.height < 3) continue;
+        var cs = win.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
+
+        var ix = Math.min(bx2, r.right) - Math.max(bx1, r.left);
+        var iy = Math.min(by2, r.bottom) - Math.max(by1, r.top);
+        if (ix <= 0 || iy <= 0) continue;
+
+        var elArea = r.width * r.height;
+        var interArea = ix * iy;
+        var coverEl = interArea / elArea;
+        var coverBox = interArea / boxArea;
+
+        if (coverEl >= 0.45 || (coverBox >= 0.35 && elArea < boxArea * 2.5)) {
+          pushEl(el, '');
+        } else if (r.left <= bx1 + 4 && r.top <= by1 + 4 && r.right >= bx2 - 4 && r.bottom >= by2 - 4 && elArea < hostArea) {
+          host = el;
+          hostArea = elArea;
+        }
+      }
+      if (host) pushEl(host, 'enclosing container');
+    }
+
+    // Prioritize annotated hits + elements with IDs/interactive tags
+    var interRe = /^(BUTTON|INPUT|SELECT|TEXTAREA|A|CANVAS|IMG|LABEL|H1|H2|H3|NAV|HEADER|FOOTER|SECTION)$/;
+    picked.sort(function (a, b) {
+      var sa = (a.via.length ? 10 : 0) + (a.el.id ? 4 : 0) + (interRe.test(a.el.tagName) ? 2 : 0);
+      var sb = (b.via.length ? 10 : 0) + (b.el.id ? 4 : 0) + (interRe.test(b.el.tagName) ? 2 : 0);
+      return sb - sa;
+    });
+    picked = picked.slice(0, 14);
+
+    var elements = picked.map(function (item) {
+      var el = item.el;
+      var r = el.getBoundingClientRect();
+      var cs = win ? win.getComputedStyle(el) : null;
+      var topEl = null, hit = 'unknown';
+      try {
+        var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        topEl = doc.elementFromPoint(cx, cy);
+        hit = (!topEl || topEl === el || el.contains(topEl)) ? 'clickable' : ('covered by ' + selectorOf(topEl));
+      } catch (e) {}
+      var snippet = '';
+      try { snippet = el.cloneNode(false).outerHTML.slice(0, 200); } catch (e) {}
+
+      return {
+        selector: selectorOf(el),
+        parent: el.parentElement ? selectorOf(el.parentElement) : '',
+        id: el.id || '',
+        classes: classesOfEl(el),
+        text: ownTextOf(el).slice(0, 50) || (el.getAttribute('placeholder') || el.getAttribute('aria-label') || '').slice(0, 40),
+        via: item.via,
+        rect: Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height),
+        styles: cs ? ('display:' + cs.display + '; pos:' + cs.position + '; bg:' + cs.backgroundColor + '; col:' + cs.color + '; font:' + cs.fontSize + '; rad:' + cs.borderRadius + '; z:' + cs.zIndex) : '',
+        hit: hit,
+        snippet: snippet
+      };
+    });
+
+    var src = getRawSource();
+    var mapped = src ? mapElementsToExactSourceRanges(elements, src) : { ranges: [], anchors: [] };
+
+    var noteLines = annotations.map(function (a, i) {
+      if (a.type === 'text') return '  - Text Note #' + (i + 1) + ' at (' + Math.round(rect.x + a.x) + ',' + Math.round(rect.y + a.y) + '): "' + a.text + '"';
+      if (a.type === 'arrow') return '  - Arrow #' + (i + 1) + ' pointing to (' + Math.round(rect.x + a.x2) + ',' + Math.round(rect.y + a.y2) + ')';
+      if (a.type === 'rect') return '  - Highlight Box #' + (i + 1) + ' (' + Math.round(Math.abs(a.x2 - a.x1)) + 'x' + Math.round(Math.abs(a.y2 - a.y1)) + ')';
+      return '  - ' + a.type.toUpperCase() + ' mark #' + (i + 1);
+    });
+
+    var elLines = elements.map(function (el, i) {
+      return (i + 1) + '. ' + el.selector + (el.parent ? (' [parent: ' + el.parent + ']') : '') +
+        (el.via.length ? ('  <-- MARKED BY: ' + el.via.join(', ')) : '') +
+        (el.text ? (' "' + el.text + '"') : '') +
+        '\n   bounds: (' + el.rect + ') | hit: ' + el.hit +
+        (el.styles ? ('\n   css: ' + el.styles) : '') +
+        (el.snippet ? ('\n   html: ' + el.snippet) : '');
+    });
+
+    var report = [
+      'SELECTED REGION: (' + Math.round(rect.x) + ',' + Math.round(rect.y) + ' ' + Math.round(rect.w) + 'x' + Math.round(rect.h) + ' px in preview viewport ' + (pv ? (pv.clientWidth + 'x' + pv.clientHeight) : '') + ')',
+      noteLines.length ? ('USER VISUAL ANNOTATIONS:\n' + noteLines.join('\n')) : '',
+      'TARGETED DOM ELEMENTS INSIDE / POINTED TO BY MARKING:\n' + (elLines.length ? elLines.join('\n') : '(No inner DOM nodes detected; inspect region styles/layout)')
+    ].filter(Boolean).join('\n\n');
+
+    return {
+      elements: elements,
+      localRanges: mapped.ranges,
+      anchors: mapped.anchors,
+      visualReport: report
+    };
+  }
+
+  function ensureHtml2Canvas() {
+    if (typeof window.html2canvas === 'function') return Promise.resolve(true);
+    return new Promise(function (resolve) {
+      var done = false;
+      var t = setTimeout(function () { if (!done) { done = true; resolve(false); } }, 3500);
+      var s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+      s.onload = function () { if (!done) { done = true; clearTimeout(t); resolve(typeof window.html2canvas === 'function'); } };
+      s.onerror = function () { if (!done) { done = true; clearTimeout(t); resolve(false); } };
+      document.head.appendChild(s);
+    });
+  }
+
+  function drawAnnotationsOnCtx(ctx, anns, ox, oy, scale) {
+    var k = scale || 1;
+    anns.forEach(function (a) {
+      ctx.save();
+      ctx.strokeStyle = a.color || '#ff2e5b';
+      ctx.fillStyle = a.color || '#ff2e5b';
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (a.type === 'pen' && a.pts && a.pts.length > 1) {
+        ctx.lineWidth = 2.6 * k;
+        ctx.beginPath();
+        ctx.moveTo((ox + a.pts[0].x) * k, (oy + a.pts[0].y) * k);
+        for (var i = 1; i < a.pts.length; i++) ctx.lineTo((ox + a.pts[i].x) * k, (oy + a.pts[i].y) * k);
+        ctx.stroke();
+      } else if (a.type === 'marker' && a.pts && a.pts.length > 1) {
+        ctx.globalAlpha = 0.36;
+        ctx.lineWidth = 14 * k;
+        ctx.beginPath();
+        ctx.moveTo((ox + a.pts[0].x) * k, (oy + a.pts[0].y) * k);
+        for (var m = 1; m < a.pts.length; m++) ctx.lineTo((ox + a.pts[m].x) * k, (oy + a.pts[m].y) * k);
+        ctx.stroke();
+      } else if (a.type === 'line') {
+        ctx.lineWidth = 2.6 * k;
+        ctx.beginPath();
+        ctx.moveTo((ox + a.x1) * k, (oy + a.y1) * k);
+        ctx.lineTo((ox + a.x2) * k, (oy + a.y2) * k);
+        ctx.stroke();
+      } else if (a.type === 'arrow') {
+        var x1 = (ox + a.x1) * k, y1 = (oy + a.y1) * k;
+        var x2 = (ox + a.x2) * k, y2 = (oy + a.y2) * k;
+        ctx.lineWidth = 2.8 * k;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        var ang = Math.atan2(y2 - y1, x2 - x1);
+        var hl = 12 * k;
+        ctx.beginPath();
+        ctx.moveTo(x2, y2);
+        ctx.lineTo(x2 - hl * Math.cos(ang - 0.42), y2 - hl * Math.sin(ang - 0.42));
+        ctx.lineTo(x2 - hl * Math.cos(ang + 0.42), y2 - hl * Math.sin(ang + 0.42));
+        ctx.closePath();
+        ctx.fill();
+      } else if (a.type === 'rect') {
+        ctx.lineWidth = 2.6 * k;
+        var rx = (ox + Math.min(a.x1, a.x2)) * k;
+        var ry = (oy + Math.min(a.y1, a.y2)) * k;
+        var rw = Math.abs(a.x2 - a.x1) * k;
+        var rh = Math.abs(a.y2 - a.y1) * k;
+        ctx.strokeRect(rx, ry, rw, rh);
+      } else if (a.type === 'text' && a.text) {
+        var fs = Math.round(14 * k);
+        ctx.font = 'bold ' + fs + 'px JetBrains Mono, Consolas, monospace';
+        var tx = (ox + a.x) * k, ty = (oy + a.y) * k;
+        var tw = ctx.measureText(a.text).width;
+        ctx.fillStyle = 'rgba(0, 4, 30, 0.84)';
+        ctx.fillRect(tx - 4 * k, ty - fs, tw + 8 * k, fs + 6 * k);
+        ctx.fillStyle = a.color || '#ffd600';
+        ctx.fillText(a.text, tx, ty);
+      }
+      ctx.restore();
+    });
+  }
+
+  async function captureAnnotatedVisualForCompiler(rect, annotations) {
+    try {
+      var pv = document.getElementById('preview');
+      if (!pv || !pv.contentDocument || !pv.contentDocument.documentElement) return null;
+      var ok = await ensureHtml2Canvas();
+      if (!ok) return null;
+
+      var W = pv.clientWidth, H = pv.clientHeight;
+      var win = pv.contentWindow;
+      var pad = 42;
+      var cx = Math.max(0, Math.round(rect.x - pad));
+      var cy = Math.max(0, Math.round(rect.y - pad));
+      var cw = Math.min(W - cx, Math.round(rect.w + pad * 2));
+      var ch = Math.min(H - cy, Math.round(rect.h + pad * 2));
+      if (cw < 20 || ch < 20) return null;
+
+      var cv = await window.html2canvas(pv.contentDocument.documentElement, {
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#000432',
+        scale: 0.8,
+        x: (win ? win.scrollX : 0) + cx,
+        y: (win ? win.scrollY : 0) + cy,
+        width: cw,
+        height: ch,
+        windowWidth: W,
+        windowHeight: H
+      });
+
+      var k = cv.width / cw;
+      var ctx = cv.getContext('2d');
+      // Draw selection frame so Gemini sees the exact selected box
+      ctx.save();
+      ctx.strokeStyle = '#d946ef';
+      ctx.lineWidth = 2.5 * k;
+      ctx.setLineDash([6 * k, 4 * k]);
+      ctx.strokeRect((rect.x - cx) * k, (rect.y - cy) * k, rect.w * k, rect.h * k);
+      ctx.restore();
+
+      // Burn user arrows/boxes/notes on top
+      drawAnnotationsOnCtx(ctx, annotations, rect.x - cx, rect.y - cy, k);
+
+      var dataUrl = cv.toDataURL('image/jpeg', 0.72);
+      return dataUrl.split(',')[1] || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // ── Lightshot Interactive Overlay Controller ──
+  function createLightshotUI() {
+    var ov = document.createElement('div');
+    ov.id = 'lsOverlay';
+    ov.innerHTML =
+      '<div id="lsScrim"></div>' +
+      '<div id="lsIntroHint">🍃 Select UI area to inject exact code · Esc to cancel</div>' +
+      '<div id="lsSelBox">' +
+        '<canvas id="lsCanvas"></canvas>' +
+        '<div id="lsDimTag">0 × 0</div>' +
+        '<div class="ls-hdl" data-h="nw"></div><div class="ls-hdl" data-h="n"></div><div class="ls-hdl" data-h="ne"></div>' +
+        '<div class="ls-hdl" data-h="e"></div><div class="ls-hdl" data-h="se"></div><div class="ls-hdl" data-h="s"></div>' +
+        '<div class="ls-hdl" data-h="sw"></div><div class="ls-hdl" data-h="w"></div>' +
+      '</div>' +
+      '<input id="lsTextEditor" type="text" placeholder="Note... (Enter)" autocomplete="off">' +
+      '<div id="lsDrawBar">' +
+        '<button type="button" class="ls-tbtn on" data-tool="move" title="Move / Resize box">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></svg>' +
+        '</button>' +
+        '<button type="button" class="ls-tbtn" data-tool="pen" title="Pen (Freehand)">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>' +
+        '</button>' +
+        '<button type="button" class="ls-tbtn" data-tool="line" title="Line">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="19" x2="19" y2="5"/></svg>' +
+        '</button>' +
+        '<button type="button" class="ls-tbtn" data-tool="arrow" title="Arrow (Point at element)">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="9 5 19 5 19 15"/></svg>' +
+        '</button>' +
+        '<button type="button" class="ls-tbtn" data-tool="rect" title="Rectangle">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="14" rx="2"/></svg>' +
+        '</button>' +
+        '<button type="button" class="ls-tbtn" data-tool="marker" title="Marker Highlighter">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>' +
+        '</button>' +
+        '<button type="button" class="ls-tbtn" data-tool="text" title="Text Note (click inside box)">T</button>' +
+        '<button type="button" class="ls-tbtn" data-act="color" title="Color">' +
+          '<span class="ls-swatch-dot" id="lsColorDot" style="background:#ff2e5b"></span>' +
+        '</button>' +
+        '<button type="button" class="ls-tbtn" data-act="undo" title="Undo (Ctrl+Z)">↶</button>' +
+        '<div id="lsColorPop">' +
+          '<button type="button" class="ls-col" data-c="#ff2e5b" style="background:#ff2e5b"></button>' +
+          '<button type="button" class="ls-col" data-c="#ffd600" style="background:#ffd600"></button>' +
+          '<button type="button" class="ls-col" data-c="#00f58a" style="background:#00f58a"></button>' +
+          '<button type="button" class="ls-col" data-c="#38bdf8" style="background:#38bdf8"></button>' +
+          '<button type="button" class="ls-col" data-c="#c084fc" style="background:#c084fc"></button>' +
+          '<button type="button" class="ls-col" data-c="#ffffff" style="background:#ffffff"></button>' +
+        '</div>' +
+      '</div>' +
+      '<div id="lsActBar">' +
+        '<button type="button" class="ls-tbtn ls-go" data-act="lock" title="Lock area & inject exact code into payload (Enter)">✓ Inject Code</button>' +
+        '<button type="button" class="ls-tbtn" data-act="reset" title="Select new area">↺</button>' +
+        '<button type="button" class="ls-tbtn ls-cancel" data-act="close" title="Cancel (Esc)">✕</button>' +
+      '</div>';
+    document.body.appendChild(ov);
+
+    var selBox   = ov.querySelector('#lsSelBox');
+    var canvas   = ov.querySelector('#lsCanvas');
+    var dimTag   = ov.querySelector('#lsDimTag');
+    var drawBar  = ov.querySelector('#lsDrawBar');
+    var actBar   = ov.querySelector('#lsActBar');
+    var colorPop = ov.querySelector('#lsColorPop');
+    var colorDot = ov.querySelector('#lsColorDot');
+    var textEd   = ov.querySelector('#lsTextEditor');
+
+    var isOpen = false;
+    var tool = 'move';
+    var color = '#ff2e5b';
+    var sel = null; // { x, y, w, h }
+    var anns = [];
+    var draftAnn = null;
+    var mode = ''; // 'create' | 'move' | 'resize' | 'draw'
+    var handle = '';
+    var sx = 0, sy = 0;
+    var startSel = null;
+    var textPos = null;
+
+    function setTool(nextTool) {
+      tool = nextTool;
+      ov.classList.toggle('tool-draw', /^(pen|line|arrow|rect|marker)$/.test(tool));
+      ov.classList.toggle('tool-text', tool === 'text');
+      Array.prototype.forEach.call(drawBar.querySelectorAll('[data-tool]'), function (b) {
+        b.classList.toggle('on', b.getAttribute('data-tool') === tool);
+      });
+    }
+
+    function redraw() {
+      if (!sel) return;
+      var w = Math.max(1, Math.round(sel.w));
+      var h = Math.max(1, Math.round(sel.h));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      var ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+      var all = draftAnn ? anns.concat([draftAnn]) : anns;
+      drawAnnotationsOnCtx(ctx, all, 0, 0, 1);
+    }
+
+    function positionUI() {
+      if (!sel) {
+        ov.classList.remove('has-sel');
+        return;
+      }
+      ov.classList.add('has-sel');
+      selBox.style.left = sel.x + 'px';
+      selBox.style.top = sel.y + 'px';
+      selBox.style.width = sel.w + 'px';
+      selBox.style.height = sel.h + 'px';
+      dimTag.textContent = Math.round(sel.w) + ' × ' + Math.round(sel.h);
+      dimTag.style.top = (sel.y < 28) ? '4px' : '-24px';
+
+      var ow = ov.clientWidth, oh = ov.clientHeight;
+      var dw = 38, dh = 285;
+      var dx = (sel.x + sel.w + 8 + dw <= ow) ? (sel.x + sel.w + 8) : Math.max(6, sel.x - dw - 8);
+      var dy = Math.max(6, Math.min(oh - dh - 6, sel.y + sel.h - dh));
+      drawBar.style.left = dx + 'px';
+      drawBar.style.top = dy + 'px';
+
+      var aw = 186, ah = 38;
+      var ax = Math.max(6, Math.min(ow - aw - 6, sel.x + sel.w - aw));
+      var ay = (sel.y + sel.h + 8 + ah <= oh) ? (sel.y + sel.h + 8) : Math.max(6, sel.y - ah - 8);
+      actBar.style.left = ax + 'px';
+      actBar.style.top = ay + 'px';
+
+      redraw();
+    }
+
+    function commitTextEditor() {
+      if (textEd.style.display !== 'block') return;
+      var val = (textEd.value || '').trim();
+      if (val && textPos) {
+        anns.push({ type: 'text', x: textPos.x, y: textPos.y, text: val, color: color });
+        redraw();
+      }
+      textEd.style.display = 'none';
+      textEd.value = '';
+      textPos = null;
+    }
+
+    function closeUI() {
+      commitTextEditor();
+      isOpen = false;
+      mode = '';
+      draftAnn = null;
+      colorPop.classList.remove('open');
+      ov.classList.remove('open');
+      refreshLeafBtnVisual(false);
+    }
+
+    async function lockAndInject() {
+      commitTextEditor();
+      if (!sel || sel.w < 10 || sel.h < 10) {
+        if (typeof window.toast === 'function') window.toast('⚠️ Drag to select an area on the preview first', 2400);
+        return;
+      }
+      var rectCopy = { x: sel.x, y: sel.y, w: sel.w, h: sel.h };
+      var annsCopy = JSON.parse(JSON.stringify(anns));
+      closeUI();
+
+      var forensic = inspectLightshotArea(rectCopy, annsCopy);
+      var sig = fastHash(JSON.stringify(rectCopy) + '|' + JSON.stringify(annsCopy) + '|' + forensic.anchors.join(','));
+
+      lsState.active = true;
+      lsState.sig = sig;
+      lsState.rect = rectCopy;
+      lsState.annotations = annsCopy;
+      lsState.elements = forensic.elements;
+      lsState.localRanges = forensic.localRanges;
+      lsState.anchors = forensic.anchors;
+      lsState.visualReport = forensic.visualReport;
+      lsState.imageB64 = null;
+
+      refreshLeafBtnVisual(false);
+
+      // If input box is empty and user wrote Lightshot text notes, pre-fill prompt automatically
+      var inp = document.getElementById('aiInstruction');
+      var textNotes = annsCopy.filter(function (a) { return a.type === 'text' && a.text; }).map(function (a) { return a.text; });
+      if (inp && !(inp.value || '').trim() && textNotes.length) {
+        inp.value = textNotes.join('; ');
+      }
+
+      var sliceCount = forensic.localRanges.length;
+      var elCount = forensic.elements.length;
+      if (typeof window.toast === 'function') {
+        window.toast('🍃 Locked: ' + elCount + ' UI element(s) → ' + sliceCount + ' exact code slice(s) injected', 2800);
+      }
+
+      // Capture annotated JPEG in background for multimodal Gemini compile (NEVER copied to clipboard)
+      var b64 = await captureAnnotatedVisualForCompiler(rectCopy, annsCopy);
+      if (lsState.active && lsState.sig === sig) {
+        lsState.imageB64 = b64;
+      }
+
+      refreshBtnVisual();
+      var curTxt = inp ? (inp.value || '').trim() : '';
+      if (curTxt && !isBypass()) {
+        // Trigger immediate neural compile with the fresh visual + exact code context
+        scheduleSpeculativeWarmup(60);
+      } else if (inp) {
+        inp.focus();
+      }
+    }
+
+    function openUI() {
+      var pv = document.getElementById('preview');
+      if (!pv || !pv.offsetWidth || !pv.offsetHeight) {
+        if (typeof window.toast === 'function') window.toast('⚠️ Switch to Web Preview first', 2400);
+        return;
+      }
+      if (!getRawSource()) {
+        if (typeof window.toast === 'function') window.toast('⚠️ Load a repo first', 2400);
+        return;
+      }
+      var r = pv.getBoundingClientRect();
+      ov.style.left = r.left + 'px';
+      ov.style.top = r.top + 'px';
+      ov.style.width = r.width + 'px';
+      ov.style.height = r.height + 'px';
+
+      if (lsState.active && lsState.rect) {
+        sel = { x: lsState.rect.x, y: lsState.rect.y, w: lsState.rect.w, h: lsState.rect.h };
+        anns = JSON.parse(JSON.stringify(lsState.annotations || []));
+      } else {
+        sel = null;
+        anns = [];
+      }
+      setTool('move');
+      isOpen = true;
+      ov.classList.add('open');
+      positionUI();
+      refreshLeafBtnVisual(true);
+    }
+
+    function relOv(e) {
+      var r = ov.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(r.width, e.clientX - r.left)),
+        y: Math.max(0, Math.min(r.height, e.clientY - r.top))
+      };
+    }
+
+    ov.addEventListener('pointerdown', function (e) {
+      if (e.target.closest('#lsDrawBar, #lsActBar, #lsTextEditor')) return;
+      colorPop.classList.remove('open');
+      commitTextEditor();
+
+      var p = relOv(e);
+      var hEl = e.target.closest('.ls-hdl');
+      if (hEl && sel) {
+        mode = 'resize';
+        handle = hEl.getAttribute('data-h');
+        sx = p.x; sy = p.y;
+        startSel = { x: sel.x, y: sel.y, w: sel.w, h: sel.h };
+        try { ov.setPointerCapture(e.pointerId); } catch (ex) {}
+        e.preventDefault();
+        return;
+      }
+
+      if (sel && e.target === selBox) {
+        var lx = p.x - sel.x, ly = p.y - sel.y;
+        if (tool === 'text') {
+          textPos = { x: lx, y: Math.max(16, ly) };
+          textEd.style.left = Math.min(ov.clientWidth - 130, p.x) + 'px';
+          textEd.style.top = Math.max(6, p.y - 14) + 'px';
+          textEd.style.color = color;
+          textEd.style.borderColor = color;
+          textEd.value = '';
+          textEd.style.display = 'block';
+          setTimeout(function () { textEd.focus(); }, 0);
+          e.preventDefault();
+          return;
+        }
+        if (tool === 'move') {
+          mode = 'move';
+          sx = p.x; sy = p.y;
+          startSel = { x: sel.x, y: sel.y, w: sel.w, h: sel.h };
+          try { ov.setPointerCapture(e.pointerId); } catch (ex) {}
+          e.preventDefault();
+          return;
+        }
+        mode = 'draw';
+        if (tool === 'pen' || tool === 'marker') {
+          draftAnn = { type: tool, color: color, pts: [{ x: lx, y: ly }] };
+        } else {
+          draftAnn = { type: tool, color: color, x1: lx, y1: ly, x2: lx, y2: ly };
+        }
+        try { ov.setPointerCapture(e.pointerId); } catch (ex) {}
+        e.preventDefault();
+        return;
+      }
+
+      // Drag anywhere outside (or initial drag) to create a new Lightshot selection box
+      mode = 'create';
+      sx = p.x; sy = p.y;
+      anns = [];
+      sel = { x: sx, y: sy, w: 0, h: 0 };
+      setTool('move');
+      positionUI();
+      try { ov.setPointerCapture(e.pointerId); } catch (ex) {}
+      e.preventDefault();
+    });
+
+    ov.addEventListener('pointermove', function (e) {
+      if (!mode) return;
+      var p = relOv(e);
+      var ow = ov.clientWidth, oh = ov.clientHeight;
+
+      if (mode === 'create') {
+        sel.x = Math.min(sx, p.x);
+        sel.y = Math.min(sy, p.y);
+        sel.w = Math.abs(p.x - sx);
+        sel.h = Math.abs(p.y - sy);
+        positionUI();
+      } else if (mode === 'move' && startSel) {
+        var dx = p.x - sx, dy = p.y - sy;
+        sel.x = Math.max(0, Math.min(ow - startSel.w, startSel.x + dx));
+        sel.y = Math.max(0, Math.min(oh - startSel.h, startSel.y + dy));
+        positionUI();
+      } else if (mode === 'resize' && startSel) {
+        var x1 = startSel.x, y1 = startSel.y, x2 = startSel.x + startSel.w, y2 = startSel.y + startSel.h;
+        if (handle.indexOf('w') >= 0) x1 = Math.min(x2 - 20, p.x);
+        if (handle.indexOf('e') >= 0) x2 = Math.max(x1 + 20, p.x);
+        if (handle.indexOf('n') >= 0) y1 = Math.min(y2 - 20, p.y);
+        if (handle.indexOf('s') >= 0) y2 = Math.max(y1 + 20, p.y);
+        sel.x = Math.max(0, x1);
+        sel.y = Math.max(0, y1);
+        sel.w = Math.min(ow - sel.x, x2 - x1);
+        sel.h = Math.min(oh - sel.y, y2 - y1);
+        positionUI();
+      } else if (mode === 'draw' && draftAnn && sel) {
+        var lx = Math.max(0, Math.min(sel.w, p.x - sel.x));
+        var ly = Math.max(0, Math.min(sel.h, p.y - sel.y));
+        if (draftAnn.pts) draftAnn.pts.push({ x: lx, y: ly });
+        else { draftAnn.x2 = lx; draftAnn.y2 = ly; }
+        redraw();
+      }
+    });
+
+    function finishPointer() {
+      if (!mode) return;
+      if (mode === 'create' && sel && (sel.w < 12 || sel.h < 12)) {
+        sel = null;
+        positionUI();
+      } else if (mode === 'draw' && draftAnn) {
+        anns.push(draftAnn);
+        draftAnn = null;
+        redraw();
+      }
+      mode = '';
+      startSel = null;
+    }
+    ov.addEventListener('pointerup', finishPointer);
+    ov.addEventListener('pointercancel', finishPointer);
+
+    drawBar.addEventListener('click', function (e) {
+      var colBtn = e.target.closest('.ls-col');
+      if (colBtn) {
+        color = colBtn.getAttribute('data-c') || '#ff2e5b';
+        colorDot.style.background = color;
+        colorPop.classList.remove('open');
+        return;
+      }
+      var btn = e.target.closest('button');
+      if (!btn) return;
+      var t = btn.getAttribute('data-tool');
+      var act = btn.getAttribute('data-act');
+      if (t) {
+        colorPop.classList.remove('open');
+        setTool(t);
+      } else if (act === 'color') {
+        colorPop.classList.toggle('open');
+      } else if (act === 'undo') {
+        if (anns.length) { anns.pop(); redraw(); }
+      }
+    });
+
+    actBar.addEventListener('click', function (e) {
+      var btn = e.target.closest('button');
+      if (!btn) return;
+      var act = btn.getAttribute('data-act');
+      if (act === 'lock') lockAndInject();
+      else if (act === 'reset') { sel = null; anns = []; setTool('move'); positionUI(); }
+      else if (act === 'close') closeUI();
+    });
+
+    textEd.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commitTextEditor(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); textEd.style.display = 'none'; textEd.value = ''; textPos = null; }
+    });
+    textEd.addEventListener('blur', commitTextEditor);
+
+    document.addEventListener('keydown', function (e) {
+      if (!isOpen) return;
+      if (document.activeElement === textEd) return;
+      if (e.key === 'Escape') { e.preventDefault(); closeUI(); }
+      else if (e.key === 'Enter' && sel && sel.w >= 10) { e.preventDefault(); lockAndInject(); }
+      else if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (anns.length) { anns.pop(); redraw(); } }
+    });
+
+    return {
+      toggle: function () { if (isOpen) closeUI(); else openUI(); },
+      close: closeUI,
+      isOpen: function () { return isOpen; }
+    };
+  }
+
+  var lsUI = createLightshotUI();
+
+  // ── Gemini Request Builder (Cache-Safe Static Prefix + Multimodal Visual Suffix) ──
+  function buildRequestBody(profile, staticPrefix, dynamicSuffix, maxTokens, imageB64) {
     var genCfg = {
       maxOutputTokens: maxTokens || 2048,
       responseMimeType: 'application/json',
       responseSchema: RESPONSE_SCHEMA
     };
     if (profile.thinking) genCfg.thinkingConfig = profile.thinking;
-    // CRITICAL FOR IMPLICIT CACHE: staticPrefix MUST be parts[0], dynamicSuffix MUST be parts[1]
+    var parts = [
+      { text: staticPrefix },
+      { text: dynamicSuffix }
+    ];
+    if (imageB64) {
+      parts.push({ inlineData: { mimeType: 'image/jpeg', data: imageB64 } });
+    }
     return {
       systemInstruction: { parts: [{ text: SYS_PROMPT }] },
-      contents: [{
-        role: 'user',
-        parts: [
-          { text: staticPrefix },
-          { text: dynamicSuffix }
-        ]
-      }],
+      contents: [{ role: 'user', parts: parts }],
       generationConfig: genCfg
     };
   }
@@ -6186,16 +7315,14 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-            body: JSON.stringify(buildRequestBody(prof, staticPrefix, dynamicSuffix, opts.maxTokens)),
+            body: JSON.stringify(buildRequestBody(prof, staticPrefix, dynamicSuffix, opts.maxTokens, opts.imageB64 || null)),
             signal: opts.signal
           }
         );
         if (!resp.ok) {
           var errTxt = await resp.text();
           lastErr = prof.id + ' HTTP ' + resp.status + ': ' + errTxt.slice(0, 120);
-          // On 403/401 auth/leaked key error, stop immediately instead of retrying every model
           if (resp.status === 401 || resp.status === 403) break;
-          // If pinned model failed (404/429/400/5xx), clear pin and try next fast model
           if (ng.pinnedModel === prof.id) ng.pinnedModel = '';
           continue;
         }
@@ -6223,7 +7350,6 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     throw new Error(lastErr || 'All neural gateway models failed');
   }
 
-  // Silently pre-warm the active repo's static prefix into Google's server-side KV cache
   async function prewarmRepoCache(force) {
     if (isBypass() || ng.warmState.inflight || ng.inflightPromise) return;
     var src = getRawSource();
@@ -6333,7 +7459,21 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
   function assembleOneShotPayload(parsed, lines, rawPrompt, modelUsed) {
     var info = getActiveRepoInfo();
-    var merged = mergeAndVerifyRanges(lines, parsed.target_ranges, parsed.search_anchors);
+
+    // Combine exact Lightshot local UI ranges + Gemini's ranges so the marked UI code is ALWAYS included verbatim
+    var combinedRanges = [];
+    if (lsState.active && lsState.localRanges.length) {
+      combinedRanges = combinedRanges.concat(lsState.localRanges);
+    }
+    if (Array.isArray(parsed.target_ranges)) {
+      combinedRanges = combinedRanges.concat(parsed.target_ranges);
+    }
+
+    var combinedAnchors = [];
+    if (lsState.active && lsState.anchors.length) combinedAnchors = combinedAnchors.concat(lsState.anchors);
+    if (Array.isArray(parsed.search_anchors)) combinedAnchors = combinedAnchors.concat(parsed.search_anchors);
+
+    var merged = mergeAndVerifyRanges(lines, combinedRanges, combinedAnchors);
 
     var sliceBlocks = merged.map(function (rg) {
       var body = lines.slice(rg.start - 1, rg.end).join('\n');
@@ -6345,11 +7485,15 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       ? ('\n=== SAFETY INVARIANTS ===\n- ' + parsed.safety_invariants.join('\n- ') + '\n')
       : '';
 
+    var visualSection = (lsState.active && lsState.visualReport)
+      ? ('\n=== VISUAL UI TARGET (LIGHTSHOT MARKED AREA) ===\n' + lsState.visualReport + '\n')
+      : '';
+
     var extras = [];
     if (typeof window.__aiExtra === 'function') {
       try {
         window.__aiExtra(false, rawPrompt).forEach(function (x) {
-          if (x && x.indexOf('=== CONNECTIONS') !== 0) extras.push(x);
+          if (x && x.indexOf('=== CONNECTIONS') !== 0 && x.indexOf('=== VISUAL UI TARGET') !== 0) extras.push(x);
         });
       } catch (e) {}
     }
@@ -6361,11 +7505,12 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var EP= '===' + 'END_PULL' + '===';
 
     var sections = [
-      'PATCHING SESSION (SILENT NEURAL ONE-SHOT v8) — Repo: ' + info.repo + ' | File: ' + info.file + ' (' + lines.length + 'L)',
+      'PATCHING SESSION (SILENT NEURAL ONE-SHOT v8.5' + (lsState.active ? ' + LIGHTSHOT VISUAL-CODE' : '') + ') — Repo: ' + info.repo + ' | File: ' + info.file + ' (' + lines.length + 'L)',
       'NEURAL COMPILER: ' + modelUsed + ' | ZERO-HOP MODE: All verified target slices are pre-attached below. Emit the final patch directly in ONE turn (do NOT emit ' + P + ' unless a critical line is genuinely absent).',
       '',
       '=== NEURAL ENGINEERING SPECIFICATION ===',
       String(parsed.neural_spec || rawPrompt).trim(),
+      visualSection ? visualSection.trim() : '',
       invariants ? invariants.trim() : '',
       '',
       '=== VERIFIED EXACT SOURCE SLICES (COPY OLD LINES VERBATIM FROM HERE) ===',
@@ -6388,7 +7533,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
   async function compileNeuralPayload(promptText, opts) {
     opts = opts || {};
-    var cacheKey = buildCacheKey(promptText);
+    var effPrompt = String(promptText || '').trim() || buildFallbackPromptFromVisual() || 'Modify the marked UI area cleanly.';
+    var cacheKey = buildCacheKey(effPrompt);
     if (ng.cache && ng.cache.key === cacheKey) return ng.cache;
     if (ng.inflightPromise && ng.inflightKey === cacheKey) return ng.inflightPromise;
 
@@ -6412,16 +7558,23 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       var domSnap  = collectDomSnapshot();
       var rtErrs   = collectRuntimeErrors();
 
-      // Dynamic context goes STRICTLY AFTER the static source prefix so Google's KV cache hits!
+      var lsLineHints = (lsState.active && lsState.localRanges.length)
+        ? ('PRE-LOCATED CODE LINES FOR MARKED UI: ' + lsState.localRanges.map(function (rg) {
+            return 'L' + rg.start + '-L' + rg.end + ' (' + rg.reason + ')';
+          }).join(', '))
+        : '';
+
       var dynamicSuffix = [
         rtErrs ? ('\n=== ACTIVE RUNTIME ERRORS ===\n' + rtErrs) : '',
+        (lsState.active && lsState.visualReport) ? ('\n=== LIGHTSHOT VISUAL UI SELECTION ===\n' + lsState.visualReport + (lsLineHints ? ('\n' + lsLineHints) : '')) : '',
         domSnap ? ('\n=== LIVE RENDERED DOM ===\n' + domSnap) : '',
-        '\n=== RAW HUMAN REQUEST ===\n' + promptText
+        '\n=== RAW HUMAN REQUEST ===\n' + effPrompt
       ].join('\n');
 
       var res = await callFirstWorkingModel(apiKey, numbered.text, dynamicSuffix, {
         signal: ctrl.signal,
         maxTokens: 2048,
+        imageB64: (lsState.active && lsState.imageB64) ? lsState.imageB64 : null,
         onTry: function (modelId, idx) {
           if (!opts.speculative && window.__patchLoop) {
             window.__patchLoop.set(12 + idx * 3, '🧠 Compiling (' + modelId + ')…', { phase: 'map' });
@@ -6430,7 +7583,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       });
 
       var parsed = JSON.parse(res.rawText);
-      var built = assembleOneShotPayload(parsed, numbered.lines, promptText, res.model);
+      var built = assembleOneShotPayload(parsed, numbered.lines, effPrompt, res.model);
       ng.warmState = {
         sig: numbered.sig,
         model: res.model,
@@ -6441,12 +7594,13 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
       var result = {
         key: cacheKey,
-        prompt: promptText,
+        prompt: effPrompt,
         payload: built.payload,
         slicesCount: built.slicesCount,
         summary: String(parsed.intent_summary || '1-Shot Neural Payload ready'),
         model: res.model,
         cachedTokens: res.cachedTokens || 0,
+        hasVisual: lsState.active,
         ms: Date.now() - t0
       };
       ng.cache = result;
@@ -6476,6 +7630,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     try { window.isInternalCopy = true; } catch (e) {}
     try { window.lastClip = payload; } catch (e) {}
 
+    // Pure text copy only — NEVER pastes an image into clipboard
     var sent = (typeof window.__extSend === 'function') ? window.__extSend(payload) : false;
     var copied = false;
     try {
@@ -6498,16 +7653,20 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     setTimeout(function () { try { window.isInternalCopy = false; } catch (e) {} }, 1500);
     if (typeof window.__apMarkSeen === 'function') window.__apMarkSeen(payload);
     if (window.__patchLoop) {
-      window.__patchLoop.start(30, '⚡ 1-Shot Ready (' + result.ms + 'ms, ' + result.slicesCount + ' slice' + (result.slicesCount === 1 ? '' : 's') + ') — awaiting patch…', { phase: 'code' });
+      window.__patchLoop.start(30, '⚡ 1-Shot Ready (' + result.ms + 'ms, ' + result.slicesCount + ' slice' + (result.slicesCount === 1 ? '' : 's') + (result.hasVisual ? ' + 🍃 UI' : '') + ') — awaiting patch…', { phase: 'code' });
     }
     if (typeof window._autoArm === 'function') window._autoArm(rawPrompt);
 
     var stLeft = document.getElementById('statusLeft');
     if (stLeft) stLeft.textContent = '⚡ 1-Shot (' + result.model + ', ' + result.ms + 'ms) — ' + result.summary;
     if (typeof window.toast === 'function') {
-      var hitTxt = result.cachedTokens ? (' 🔥' + Math.round(result.cachedTokens / 1000) + 'k cached') : '';
-      window.toast('⚡ 1-SHOT (' + result.ms + 'ms' + hitTxt + ') — ' + result.summary, 2600);
+      var visBadge = result.hasVisual ? ' 🍃+Code' : '';
+      var hitTxt = result.cachedTokens ? (' 🔥' + Math.round(result.cachedTokens / 1000) + 'k') : '';
+      window.toast('⚡ 1-SHOT' + visBadge + ' (' + result.ms + 'ms' + hitTxt + ') — ' + result.summary, 2800);
     }
+
+    // Clear Lightshot selection cleanly after payload is copied so next task starts fresh
+    if (lsState.active) clearLightshotState(true);
   }
 
   function triggerNativeFallback(payloadBtn, reason) {
@@ -6518,7 +7677,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     try { payloadBtn.click(); } finally { ng.passThroughOnce = false; }
   }
 
-  function scheduleSpeculativeWarmup() {
+  function scheduleSpeculativeWarmup(customDelay) {
     clearTimeout(ng.debounceTimer);
     if (isBypass()) {
       ng.typingPending = false;
@@ -6527,20 +7686,21 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     }
     var inp = document.getElementById('aiInstruction');
     var txt = inp ? (inp.value || '').trim() : '';
+    var eff = txt || buildFallbackPromptFromVisual();
 
-    if (ng.abortCtrl && ng.inflightKey !== buildCacheKey(txt)) {
+    if (ng.abortCtrl && ng.inflightKey !== buildCacheKey(eff)) {
       try { ng.abortCtrl.abort(); } catch (e) {}
       ng.abortCtrl = null;
     }
 
-    if (!txt || shouldBypassPrompt(txt)) {
+    if (!eff || shouldBypassPrompt(txt)) {
       ng.typingPending = false;
       ng.lastError = '';
       refreshBtnVisual();
       return;
     }
 
-    if (ng.cache && ng.cache.key === buildCacheKey(txt)) {
+    if (ng.cache && ng.cache.key === buildCacheKey(eff)) {
       ng.typingPending = false;
       refreshBtnVisual();
       return;
@@ -6550,27 +7710,29 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     ng.lastError = '';
     refreshBtnVisual();
 
-    if (txt.length < MIN_WARM_CHARS) return;
+    if (eff.length < MIN_WARM_CHARS) return;
 
     ng.debounceTimer = setTimeout(function () {
       ng.typingPending = false;
       var curInp = document.getElementById('aiInstruction');
       var curTxt = curInp ? (curInp.value || '').trim() : '';
-      if (!curTxt || curTxt.length < MIN_WARM_CHARS || shouldBypassPrompt(curTxt) || isBypass() || !getRawSource()) {
+      var curEff = curTxt || buildFallbackPromptFromVisual();
+      if (!curEff || curEff.length < MIN_WARM_CHARS || shouldBypassPrompt(curTxt) || isBypass() || !getRawSource()) {
         refreshBtnVisual();
         return;
       }
-      compileNeuralPayload(curTxt, { speculative: true }).catch(function () {
+      compileNeuralPayload(curEff, { speculative: true }).catch(function () {
         refreshBtnVisual();
       });
-    }, DEBOUNCE_MS);
+    }, typeof customDelay === 'number' ? customDelay : DEBOUNCE_MS);
   }
 
   async function handlePayloadClick(e, payloadBtn) {
     if (ng.passThroughOnce || isBypass() || e.shiftKey) return;
     var inp = document.getElementById('aiInstruction');
     var rawPrompt = inp ? (inp.value || '').trim() : '';
-    if (!rawPrompt || shouldBypassPrompt(rawPrompt) || !getRawSource()) return;
+    var effPrompt = rawPrompt || buildFallbackPromptFromVisual();
+    if (!effPrompt || shouldBypassPrompt(rawPrompt) || !getRawSource()) return;
 
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -6582,14 +7744,14 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     refreshBtnVisual();
 
     try {
-      var cacheKey = buildCacheKey(rawPrompt);
+      var cacheKey = buildCacheKey(effPrompt);
       var isHot = !!(ng.cache && ng.cache.key === cacheKey);
       if (!isHot) {
         setBtnState('ng-working', '🟡 Compiling 1-Shot Neural Payload…');
         if (window.__patchLoop) window.__patchLoop.start(10, '🧠 Neural compiling prompt + exact slices…', { phase: 'map' });
       }
-      var result = await compileNeuralPayload(rawPrompt, { speculative: false });
-      await deliverCompiledPayload(result, rawPrompt);
+      var result = await compileNeuralPayload(effPrompt, { speculative: false });
+      await deliverCompiledPayload(result, effPrompt);
     } catch (err) {
       var msg = (err && err.message) ? err.message : String(err);
       if (msg !== 'ABORTED') {
@@ -6601,7 +7763,30 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     }
   }
 
-  // Lightweight watcher: detects repo loads & post-patch source edits and auto-warms Google's KV cache
+  // Also inject Lightshot UI + exact code context into native V5 fallback payloads via __aiExtra
+  function hookAiExtraForV5() {
+    if (typeof window.__aiExtra !== 'function' || window.__aiExtra.__lsWrapped) return;
+    var origExtra = window.__aiExtra;
+    window.__aiExtra = function (isIdx, instruction) {
+      var out = origExtra.apply(this, arguments) || [];
+      if (lsState.active && lsState.visualReport) {
+        var src = getRawSource();
+        var lines = src ? getNumberedCached(src).lines : [];
+        var merged = lines.length ? mergeAndVerifyRanges(lines, lsState.localRanges, lsState.anchors) : [];
+        var info = getActiveRepoInfo();
+        var codeBlocks = merged.map(function (rg) {
+          return '==== SLICE: ' + info.file + ' (L' + rg.start + '-L' + rg.end + ' — ' + rg.reason + ') ====\n' +
+            lines.slice(rg.start - 1, rg.end).join('\n');
+        });
+        out.push('=== VISUAL UI TARGET (LIGHTSHOT MARKED AREA) ===\n' + lsState.visualReport +
+          (codeBlocks.length ? ('\n\n' + codeBlocks.join('\n\n')) : ''));
+      }
+      return out;
+    };
+    window.__aiExtra.__lsWrapped = true;
+  }
+
+  // Auto-hot-cache watcher on repo load / code change
   var lastSeenSrcLen = 0;
   var lastSeenSrcHead = '';
   setInterval(function () {
@@ -6618,10 +7803,42 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     }
   }, 2000);
 
+  function ensureLeafButton(payloadBtn) {
+    if (!payloadBtn || !payloadBtn.parentNode) return null;
+    var existing = document.getElementById('leafShotBtn');
+    if (existing) return existing;
+
+    var btn = document.createElement('button');
+    btn.id = 'leafShotBtn';
+    btn.type = 'button';
+    btn.className = 'btn';
+    btn.innerHTML =
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+        '<path fill="currentColor" d="M20.7 3.3c-5.4.2-10.4 2.7-13.6 7.1-1.7 2.3-2.7 5-3.1 7.9l-.3 2.1 2.1-.3c2.9-.4 5.6-1.4 7.9-3.1 4.4-3.2 6.9-8.2 7.1-13.6l-.1-.1z"/>' +
+        '<path fill="none" stroke="#000432" stroke-width="1.8" stroke-linecap="round" d="M4.5 19.5L16.5 7.5"/>' +
+      '</svg>' +
+      '<span class="ls-badge"></span>';
+    payloadBtn.parentNode.insertBefore(btn, payloadBtn);
+
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      lsUI.toggle();
+    });
+    btn.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      if (lsState.active) clearLightshotState(false);
+    });
+    refreshLeafBtnVisual(false);
+    return btn;
+  }
+
   function attachSilentGateway() {
     var payloadBtn = document.getElementById('payloadBtn');
     var aiInput    = document.getElementById('aiInstruction');
     var repoBar    = document.getElementById('repoBar');
+
+    ensureLeafButton(payloadBtn);
+    hookAiExtraForV5();
 
     if (payloadBtn && !payloadBtn.__ngHooked) {
       payloadBtn.__ngHooked = true;
@@ -6653,14 +7870,15 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
     if (aiInput && !aiInput.__ngHooked) {
       aiInput.__ngHooked = true;
-      aiInput.addEventListener('input', scheduleSpeculativeWarmup);
+      aiInput.addEventListener('input', function () { scheduleSpeculativeWarmup(); });
     }
 
     if (repoBar && !repoBar.__ngHooked) {
       repoBar.__ngHooked = true;
       repoBar.addEventListener('click', function () {
+        if (lsState.active) clearLightshotState(true);
         setTimeout(function () { prewarmRepoCache(false); }, 900);
-        setTimeout(scheduleSpeculativeWarmup, 1200);
+        setTimeout(function () { scheduleSpeculativeWarmup(); }, 1200);
       });
     }
 
@@ -6675,16 +7893,25 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         pinnedModel: ng.pinnedModel,
         repoHotCached: isRepoHot(),
         warmCache: ng.warmState,
+        lightshot: {
+          active: lsState.active,
+          elements: lsState.elements.length,
+          localSlices: lsState.localRanges.length,
+          hasVisualImg: !!lsState.imageB64
+        },
         lastError: ng.lastError,
         cached: ng.cache ? {
           model: ng.cache.model,
           ms: ng.cache.ms,
           cachedTokens: ng.cache.cachedTokens,
           slices: ng.cache.slicesCount,
+          hasVisual: !!ng.cache.hasVisual,
           summary: ng.cache.summary
         } : null
       };
     },
+    openLightshot: function () { lsUI.toggle(); },
+    clearLightshot: function () { clearLightshotState(false); },
     prewarmNow: function () { return prewarmRepoCache(true); },
     resetModelPin: function () { ng.pinnedModel = ''; try { localStorage.removeItem(MODEL_STORAGE); } catch (e) {} },
     clearCache: function () { ng.cache = null; ng.lastError = ''; refreshBtnVisual(); }
