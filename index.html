@@ -7818,6 +7818,1262 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 </script>
 <!-- CMP_MULTIPATCH_END -->
 
+<!-- CMP_MULTIGATE_START -->
+<script id="cmp-multigate-core">
+(function () {
+  'use strict';
+
+  var KEY_STORAGE    = 'aicompiler_gate_key';
+  var BYPASS_STORAGE = 'aicompiler_gate_bypass';
+  var MODEL_STORAGE  = 'aicompiler_gate_fast_model';
+  var FB_PATH        = 'cmp_config/gate_gemini_key';
+  var DETECTED_DB_URL= 'https://system-data-bf026-default-rtdb.asia-southeast1.firebasedatabase.app';
+
+  var TOK_PULL      = '===' + 'PULL' + '===';
+  var TOK_END_PULL  = '===' + 'END_PULL' + '===';
+  var TOK_SPLIT     = '===' + 'SPLIT' + '===';
+  var TOK_BLOCK     = '===' + 'BLOCK' + '===';
+  var TOK_END_PATCH = '===' + 'END_PATCH' + '===';
+  var TOK_NEED_USER = '===' + 'NEED_USER' + '===';
+  var FENCE_RE      = new RegExp('^' + String.fromCharCode(96, 96, 96));
+
+  var MODEL_PROFILES = [
+    { id: 'gemini-3.5-flash-lite', thinking: { thinkingLevel: 'MINIMAL' } },
+    { id: 'gemini-helium',         thinking: { thinkingLevel: 'MINIMAL' } },
+    { id: 'gemini-3.6-flash',      thinking: { thinkingLevel: 'LOW' } },
+    { id: 'gemini-3.8-flash',      thinking: { thinkingLevel: 'LOW' } },
+    { id: 'gemini-4-hydrogen',     thinking: { thinkingLevel: 'LOW' } },
+    { id: 'gemini-3.5-flash',      thinking: { thinkingLevel: 'LOW' } },
+    { id: 'gemini-2.5-flash',      thinking: { thinkingBudget: 0 } }
+  ];
+
+  var DEBOUNCE_MS      = 450;
+  var MIN_WARM_CHARS   = 3;
+  var TIER1_MAX_CHARS  = 280000;
+  var TIER2_HOP2_CHARS = 260000;
+  var MAX_CAND_FILES   = 6;
+  var MAX_TOTAL_LINES  = 700;
+  var SLICE_PAD        = 6;
+  var CACHE_REWARM_MS  = 270000;
+
+  var ROUTER_SYS_PROMPT = [
+    'You are an Ultra-Fast Multi-File Repository Router inside a live IDE (CMP).',
+    'Given a compact repository skeleton (file paths + line counts + symbol names) and a human request (English, Hindi, Hinglish, or shorthand), select ONLY the exact 1 to 6 files required to understand and implement the change cleanly.',
+    'HARD RULES:',
+    '1. Pick exact file paths from the repository skeleton.',
+    '2. Include BOTH sides of cross-file interactions (e.g. backend route + frontend JS/CSS for Render web apps; Kotlin service/router + UI/Manifest/Gradle for Android APK apps).',
+    '3. In search_terms, list 2 to 6 key identifiers, routes, class/function names, or UI labels to help locate exact lines.',
+    '4. Output ONLY valid JSON matching the schema.'
+  ].join('\n');
+
+  var ROUTER_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+      intent_summary: { type: 'STRING' },
+      candidate_files: { type: 'ARRAY', items: { type: 'STRING' } },
+      search_terms: { type: 'ARRAY', items: { type: 'STRING' } }
+    },
+    required: ['intent_summary', 'candidate_files']
+  };
+
+  var SLICER_SYS_PROMPT = [
+    'You are an Ultra-Fast Silent Multi-File Neural Prompt & Slice Compiler inside a live IDE (CMP).',
+    'Convert a human request (English, Hindi, Hinglish, or shorthand) plus numbered multi-file source code into a dense engineering spec AND pinpoint EVERY exact {file, start, end} line range needed to patch ALL affected files in ONE SHOT.',
+    'HARD RULES:',
+    '1. NEVER ask questions or stall. Resolve implicit intent directly from the provided files.',
+    '2. Every item in target_slices MUST use the exact repo file path from the === FILE: ... === headers.',
+    '3. Keep neural_spec crisp and concrete: exact file paths, function/class/route/DOM names, and exact target behavior.',
+    '4. In search_anchors, list 2 to 8 {file, token} pairs of unique verbatim substrings that MUST appear in the extracted slices.',
+    '5. In safety_invariants, list concrete cross-file guardrails (preserve API contracts, Kotlin/XML validity, imports, etc.).',
+    '6. Output ONLY valid JSON matching the schema.'
+  ].join('\n');
+
+  var SLICER_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+      intent_summary: { type: 'STRING' },
+      neural_spec: { type: 'STRING' },
+      target_slices: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            file: { type: 'STRING' },
+            start: { type: 'INTEGER' },
+            end: { type: 'INTEGER' },
+            reason: { type: 'STRING' }
+          },
+          required: ['file', 'start', 'end']
+        }
+      },
+      search_anchors: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            file: { type: 'STRING' },
+            token: { type: 'STRING' }
+          },
+          required: ['file', 'token']
+        }
+      },
+      safety_invariants: { type: 'ARRAY', items: { type: 'STRING' } }
+    },
+    required: ['intent_summary', 'neural_spec', 'target_slices']
+  };
+
+  var mg = {
+    key: '',
+    fbSynced: false,
+    pinnedModel: '',
+    debounceTimer: 0,
+    typingPending: false,
+    abortCtrl: null,
+    inflightKey: '',
+    inflightPromise: null,
+    cache: null,
+    lastError: '',
+    busyClick: false,
+    warmState: { sig: '', model: '', at: 0, cachedTokens: 0, inflight: false }
+  };
+
+  try { mg.pinnedModel = (localStorage.getItem(MODEL_STORAGE) || '').trim(); } catch (e) {}
+
+  function isMultiGateActive() {
+    var vfs = window.__vfs;
+    return !!(vfs && vfs.repo && typeof vfs.isMultiFile === 'function' && vfs.isMultiFile());
+  }
+  window.__multiGateActive = isMultiGateActive;
+
+  function readLocalKey() { try { return (localStorage.getItem(KEY_STORAGE) || '').trim(); } catch (e) { return ''; } }
+  function writeLocalKey(k) { try { localStorage.setItem(KEY_STORAGE, String(k || '').trim()); } catch (e) {} }
+  function isBypass() { try { return localStorage.getItem(BYPASS_STORAGE) === '1'; } catch (e) { return false; } }
+  function setBypass(v) { try { localStorage.setItem(BYPASS_STORAGE, v ? '1' : '0'); } catch (e) {} }
+
+  function pinModel(modelId) {
+    if (!modelId || mg.pinnedModel === modelId) return;
+    mg.pinnedModel = modelId;
+    try { localStorage.setItem(MODEL_STORAGE, modelId); } catch (e) {}
+  }
+
+  function getOrderedProfiles() {
+    if (!mg.pinnedModel) return MODEL_PROFILES;
+    var first = null, rest = [];
+    for (var i = 0; i < MODEL_PROFILES.length; i++) {
+      if (MODEL_PROFILES[i].id === mg.pinnedModel) first = MODEL_PROFILES[i];
+      else rest.push(MODEL_PROFILES[i]);
+    }
+    return first ? [first].concat(rest) : MODEL_PROFILES;
+  }
+
+  function fastHash(str) {
+    var s = String(str || ''), h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h) ^ s.charCodeAt(i);
+    return (h >>> 0).toString(16);
+  }
+
+  function cleanPath(raw) {
+    return String(raw || '').trim().replace(/^['"\x60]+|['"\x60]+$/g, '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+  }
+
+  function resolveVfsPath(rawPath, vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    if (!vfs || !vfs.files) return '';
+    var p = cleanPath(rawPath);
+    if (!p) return '';
+    if (vfs.files[p] && !vfs.files[p].deleted) return p;
+
+    var paths = vfs.getFilePaths ? vfs.getFilePaths() : Object.keys(vfs.files).filter(function (k) { return !vfs.files[k].deleted; });
+    var pLo = p.toLowerCase();
+
+    for (var i = 0; i < paths.length; i++) {
+      if (paths[i].toLowerCase() === pLo) return paths[i];
+    }
+    var suffixHits = paths.filter(function (k) {
+      var kLo = k.toLowerCase();
+      return kLo.endsWith('/' + pLo) || kLo === pLo;
+    });
+    if (suffixHits.length === 1) return suffixHits[0];
+
+    var baseHits = paths.filter(function (k) { return k.toLowerCase().indexOf(pLo) >= 0; });
+    if (baseHits.length === 1) return baseHits[0];
+    return '';
+  }
+
+  function getRepoWorkspaceSig(vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    if (!vfs || !vfs.files) return '';
+    var paths = vfs.getFilePaths ? vfs.getFilePaths() : Object.keys(vfs.files);
+    var parts = [vfs.repo || '', vfs.headSha || '', String(paths.length)];
+    for (var i = 0; i < paths.length; i++) {
+      var f = vfs.files[paths[i]];
+      if (!f) continue;
+      if (f.dirty || f.created) parts.push(paths[i] + ':' + f.content.length + ':' + fastHash(f.content.slice(0, 128) + f.content.slice(-128)));
+      else parts.push(paths[i] + ':' + (f.sha || f.size));
+    }
+    return fastHash(parts.join('|'));
+  }
+
+  function computeCleanRepoBytes(vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    if (!vfs || !vfs.files) return 0;
+    var paths = vfs.getFilePaths ? vfs.getFilePaths() : Object.keys(vfs.files);
+    var total = 0;
+    for (var i = 0; i < paths.length; i++) {
+      var f = vfs.files[paths[i]];
+      if (f && !f.deleted) total += (f.content ? f.content.length : 0);
+    }
+    return total;
+  }
+
+  function buildNumberedFilesBundle(paths, vfsRef, maxChars) {
+    var vfs = vfsRef || window.__vfs;
+    var cap = maxChars || TIER1_MAX_CHARS;
+    var out = ['REPO: ' + (vfs.repo || 'local') + ' | ADAPTER: ' + (vfs.adapter || 'multi') + ' | FILES INCLUDED: ' + paths.length];
+    var used = out[0].length;
+    var included = [];
+
+    for (var i = 0; i < paths.length; i++) {
+      var p = paths[i];
+      var f = vfs.files[p];
+      if (!f || f.deleted) continue;
+      var lines = String(f.content || '').replace(/\r\n/g, '\n').split('\n');
+      var numbered = new Array(lines.length);
+      for (var l = 0; l < lines.length; l++) numbered[l] = 'L' + (l + 1) + ': ' + lines[l];
+      var block = '\n=== FILE: ' + p + ' (' + lines.length + 'L) ===\n' + numbered.join('\n');
+      if (used + block.length > cap && included.length > 0) continue;
+      if (block.length > cap) block = block.slice(0, cap);
+      out.push(block);
+      used += block.length;
+      included.push(p);
+    }
+    return { text: out.join('\n'), included: included };
+  }
+
+  function scoreFilesByKeywords(promptText, vfsRef, limit) {
+    var vfs = vfsRef || window.__vfs;
+    if (!vfs || !vfs.files) return [];
+    var stop = 'the and for with that this from into make change please then when also should would could just have are was but you your its all any can will get need want fix add update'.split(' ');
+    var words = (String(promptText || '').toLowerCase().match(/[a-z0-9_$#.\-]{3,}/g) || []).filter(function (w, idx, arr) {
+      return arr.indexOf(w) === idx && stop.indexOf(w) < 0;
+    });
+    if (!words.length) return [];
+
+    var paths = vfs.getFilePaths ? vfs.getFilePaths() : Object.keys(vfs.files);
+    var scored = [];
+    for (var i = 0; i < paths.length; i++) {
+      var p = paths[i];
+      var f = vfs.files[p];
+      if (!f || f.deleted) continue;
+      var pLo = p.toLowerCase();
+      var sumLo = String(f.summary || '').toLowerCase();
+      var score = 0;
+      for (var w = 0; w < words.length; w++) {
+        var wd = words[w];
+        if (pLo.indexOf(wd) >= 0) score += 6;
+        if (sumLo.indexOf(wd) >= 0) score += 3;
+      }
+      if (score > 0) scored.push({ path: p, score: score });
+    }
+    scored.sort(function (a, b) { return b.score - a.score; });
+    return scored.slice(0, limit || 4).map(function (x) { return x.path; });
+  }
+
+  async function pullKeyFromFirebase() {
+    var local = readLocalKey();
+    if (mg.fbSynced && (local || mg.key)) return local || mg.key;
+    var base = DETECTED_DB_URL;
+    try {
+      if (window.firebase && typeof window.firebase.app === 'function') {
+        var o = window.firebase.app().options || {};
+        if (o.databaseURL) base = String(o.databaseURL).replace(/\/+$/, '');
+      }
+    } catch (e) {}
+    if (base && typeof fetch === 'function') {
+      try {
+        var res = await fetch(base + '/' + FB_PATH + '.json', { cache: 'no-store' });
+        if (res.ok) {
+          var data = await res.json();
+          if (typeof data === 'string' && data.trim()) {
+            mg.key = data.trim();
+            mg.fbSynced = true;
+            writeLocalKey(mg.key);
+            return mg.key;
+          }
+        }
+      } catch (e) {}
+    }
+    if (local) { mg.key = local; return local; }
+    return mg.key || '';
+  }
+
+  async function callGeminiJson(apiKey, sysPrompt, schema, staticPrefix, dynamicSuffix, opts) {
+    opts = opts || {};
+    if (typeof window.__mgCustomCaller === 'function') {
+      return await window.__mgCustomCaller({ sysPrompt: sysPrompt, schema: schema, staticPrefix: staticPrefix, dynamicSuffix: dynamicSuffix, opts: opts });
+    }
+    var profiles = getOrderedProfiles();
+    var lastErr = '';
+
+    for (var i = 0; i < profiles.length; i++) {
+      if (opts.signal && opts.signal.aborted) throw new Error('ABORTED');
+      var prof = profiles[i];
+      if (opts.onTry) opts.onTry(prof.id, i);
+
+      var genCfg = {
+        maxOutputTokens: opts.maxTokens || 2048,
+        responseMimeType: 'application/json',
+        responseSchema: schema
+      };
+      if (prof.thinking) genCfg.thinkingConfig = prof.thinking;
+
+      var body = {
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: staticPrefix }, { text: dynamicSuffix }] }],
+        generationConfig: genCfg
+      };
+
+      try {
+        var resp = await fetch(
+          'https://generativelanguage.googleapis.com/v1beta/models/' + prof.id + ':generateContent',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify(body),
+            signal: opts.signal
+          }
+        );
+        if (!resp.ok) {
+          var errTxt = await resp.text();
+          lastErr = prof.id + ' HTTP ' + resp.status + ': ' + errTxt.slice(0, 120);
+          if (resp.status === 401 || resp.status === 403) break;
+          if (mg.pinnedModel === prof.id) mg.pinnedModel = '';
+          continue;
+        }
+        var data = await resp.json();
+        var cand = data && data.candidates && data.candidates[0];
+        var rawText = '';
+        if (cand && cand.content && Array.isArray(cand.content.parts)) {
+          for (var p = 0; p < cand.content.parts.length; p++) {
+            var part = cand.content.parts[p];
+            if (!part.thought && typeof part.text === 'string') rawText += part.text;
+          }
+        }
+        if (!rawText) { lastErr = prof.id + ' empty output'; continue; }
+        pinModel(prof.id);
+        var cachedToks = (data && data.usageMetadata && data.usageMetadata.cachedContentTokenCount) || 0;
+        return { model: prof.id, parsed: JSON.parse(rawText), cachedTokens: cachedToks };
+      } catch (ex) {
+        if ((opts.signal && opts.signal.aborted) || (ex && ex.name === 'AbortError')) throw new Error('ABORTED');
+        lastErr = prof.id + ': ' + (ex && ex.message ? ex.message : ex);
+      }
+    }
+    throw new Error(lastErr || 'All neural gateway models failed');
+  }
+
+  function mergeAndVerifyMultiFileSlices(rawSlices, rawAnchors, vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    var byFile = Object.create(null);
+
+    function addRange(filePath, s, e, reason) {
+      var fp = resolveVfsPath(filePath, vfs);
+      if (!fp || !vfs.files[fp] || vfs.files[fp].deleted) return;
+      var total = vfs.files[fp].content.replace(/\r\n/g, '\n').split('\n').length;
+      var a = Math.max(1, Math.min(total, parseInt(s, 10) || 1));
+      var b = Math.max(1, Math.min(total, parseInt(e, 10) || a));
+      if (b < a) { var t = a; a = b; b = t; }
+      (byFile[fp] = byFile[fp] || []).push({
+        start: Math.max(1, a - SLICE_PAD),
+        end: Math.min(total, b + SLICE_PAD),
+        reason: String(reason || '')
+      });
+    }
+
+    if (Array.isArray(rawSlices)) {
+      for (var i = 0; i < rawSlices.length; i++) {
+        var rs = rawSlices[i];
+        if (rs && rs.file && (rs.start || rs.end)) {
+          addRange(rs.file, rs.start, rs.end || rs.start, rs.reason);
+        }
+      }
+    }
+
+    function mergeList(list) {
+      list.sort(function (x, y) { return x.start - y.start; });
+      var m = [];
+      for (var j = 0; j < list.length; j++) {
+        var cur = list[j];
+        if (!m.length || cur.start > m[m.length - 1].end + 3) {
+          m.push({ start: cur.start, end: cur.end, reason: cur.reason });
+        } else {
+          m[m.length - 1].end = Math.max(m[m.length - 1].end, cur.end);
+          if (cur.reason && m[m.length - 1].reason.indexOf(cur.reason) < 0) {
+            m[m.length - 1].reason = m[m.length - 1].reason ? (m[m.length - 1].reason + '; ' + cur.reason) : cur.reason;
+          }
+        }
+      }
+      return m;
+    }
+
+    if (Array.isArray(rawAnchors)) {
+      for (var aIdx = 0; aIdx < rawAnchors.length; aIdx++) {
+        var anc = rawAnchors[aIdx];
+        if (!anc || !anc.token) continue;
+        var tok = String(anc.token).trim();
+        if (tok.length < 3) continue;
+        var fp = resolveVfsPath(anc.file || '', vfs);
+        if (!fp || !vfs.files[fp] || vfs.files[fp].deleted) continue;
+
+        var fLines = vfs.files[fp].content.replace(/\r\n/g, '\n').split('\n');
+        var curMerged = mergeList(byFile[fp] || []);
+        var covered = curMerged.map(function (rg) { return fLines.slice(rg.start - 1, rg.end).join('\n'); }).join('\n');
+        if (covered.indexOf(tok) >= 0) continue;
+
+        var tokLo = tok.toLowerCase();
+        var hits = 0;
+        for (var lIdx = 0; lIdx < fLines.length && hits < 2; lIdx++) {
+          if (fLines[lIdx].indexOf(tok) >= 0 || fLines[lIdx].toLowerCase().indexOf(tokLo) >= 0) {
+            addRange(fp, Math.max(1, lIdx + 1 - 12), Math.min(fLines.length, lIdx + 1 + 14), 'anchor: ' + tok);
+            hits++;
+          }
+        }
+      }
+    }
+
+    var budget = MAX_TOTAL_LINES;
+    var finalBlocks = [];
+    var filesTouched = Object.keys(byFile).sort();
+    for (var fi = 0; fi < filesTouched.length && budget > 0; fi++) {
+      var file = filesTouched[fi];
+      var lines = vfs.files[file].content.replace(/\r\n/g, '\n').split('\n');
+      var merged = mergeList(byFile[file]);
+      for (var mi = 0; mi < merged.length && budget > 0; mi++) {
+        var rg = merged[mi];
+        var len = rg.end - rg.start + 1;
+        if (len > budget) {
+          if (budget < 18) break;
+          rg = { start: rg.start, end: rg.start + budget - 1, reason: (rg.reason ? rg.reason + ' ' : '') + '(trimmed)' };
+          len = rg.end - rg.start + 1;
+        }
+        budget -= len;
+        finalBlocks.push({
+          file: file,
+          start: rg.start,
+          end: rg.end,
+          totalLines: lines.length,
+          reason: rg.reason,
+          body: lines.slice(rg.start - 1, rg.end).join('\n')
+        });
+      }
+    }
+    return { blocks: finalBlocks, filesCount: filesTouched.length };
+  }
+
+  function assembleMultiFileOneShotPayload(parsed, sliceResult, rawPrompt, meta, vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    var sliceTexts = sliceResult.blocks.map(function (b) {
+      return '==== SLICE: ' + b.file + ' (L' + b.start + '-L' + b.end + ' / ' + b.totalLines + 'L' +
+        (b.reason ? (' — ' + b.reason) : '') + ') ====\n' + b.body;
+    });
+
+    var invariants = (Array.isArray(parsed.safety_invariants) && parsed.safety_invariants.length)
+      ? ('=== SAFETY INVARIANTS ===\n- ' + parsed.safety_invariants.join('\n- '))
+      : '';
+
+    var allPaths = vfs.getFilePaths ? vfs.getFilePaths() : Object.keys(vfs.files);
+    var fileIndex = '=== REPO FILES (' + allPaths.length + ' total — use ' + TOK_PULL + ' only if another file is genuinely absent) ===\n' +
+      allPaths.slice(0, 90).join(', ') + (allPaths.length > 90 ? (' ... +' + (allPaths.length - 90) + ' more') : '');
+
+    var visualExtra = (typeof window.__mgVisualReport === 'function') ? (window.__mgVisualReport() || '') : '';
+
+    var sections = [
+      'PATCHING SESSION (MULTI-FILE NEURAL ONE-SHOT v9 · ' + meta.tierLabel + ') — Repo: ' + vfs.repo + ' | Adapter: ' + vfs.adapter + ' | Branch: ' + vfs.branch,
+      'NEURAL COMPILER: ' + meta.model + ' | ZERO-HOP MODE: Exact verified slices across ' + sliceResult.filesCount + ' file(s) are pre-attached below. Emit the final multi-file patch in ONE turn.',
+      '',
+      '=== NEURAL ENGINEERING SPECIFICATION ===',
+      String(parsed.neural_spec || rawPrompt).trim(),
+      visualExtra,
+      invariants,
+      '',
+      '=== VERIFIED EXACT SOURCE SLICES (COPY OLD LINES VERBATIM FROM HERE) ===',
+      sliceTexts.length ? sliceTexts.join('\n\n') : '(No slices matched — emit ' + TOK_PULL + ' with path:start-end or grep:term, then ' + TOK_END_PULL + '.)',
+      '',
+      fileIndex,
+      '',
+      '=== STRICT MULTI-FILE PATCH OUTPUT PROTOCOL ===',
+      'Return ONLY ONE fenced code block (plus at most one plain sentence before it naming the confirmed root cause). Minimal 2-4 unique verbatim OLD lines per edit:',
+      '==== FILE: path/to/file ====',
+      '<exact unique OLD lines>',
+      TOK_SPLIT,
+      '<NEW lines>',
+      '(Separate multiple edits — same or different files — with ' + TOK_BLOCK + ' on its own line. Use ==== FILE: path/new.ext (CREATE) ==== + ' + TOK_SPLIT + ' for new files, or ==== FILE: path/old.ext (DELETE) ==== to delete files.)',
+      'Immediately after the closing triple-backtick fence, output ONLY the single line ' + TOK_END_PATCH + ' so CMP validates all files, commits atomically in 1 GitHub commit, and tracks the build.'
+    ];
+
+    var text = sections.filter(function (s) { return s !== ''; }).join('\n');
+    return {
+      payload: text + '\u200B\u200B\u200B',
+      slicesCount: sliceResult.blocks.length,
+      filesCount: sliceResult.filesCount
+    };
+  }
+
+  async function compileMultiFilePayload(promptText, opts, vfsRef) {
+    opts = opts || {};
+    var vfs = vfsRef || window.__vfs;
+    if (!vfs || !vfs.repo) throw new Error('No multi-file repo loaded');
+
+    var effPrompt = String(promptText || '').trim();
+    if (!effPrompt) throw new Error('Empty prompt');
+
+    var repoSig = getRepoWorkspaceSig(vfs);
+    var cacheKey = repoSig + '|' + effPrompt;
+    if (mg.cache && mg.cache.key === cacheKey) return mg.cache;
+    if (mg.inflightPromise && mg.inflightKey === cacheKey) return mg.inflightPromise;
+
+    if (mg.abortCtrl) { try { mg.abortCtrl.abort(); } catch (e) {} }
+    var ctrl = new AbortController();
+    mg.abortCtrl = ctrl;
+    mg.inflightKey = cacheKey;
+    mg.lastError = '';
+
+    var run = (async function () {
+      var t0 = Date.now();
+      var apiKey = await pullKeyFromFirebase();
+      if (!apiKey && typeof window.__mgCustomCaller !== 'function') {
+        throw new Error('Missing Gemini API key (Alt+Right-Click ▲ to set)');
+      }
+
+      var allPaths = vfs.getFilePaths ? vfs.getFilePaths() : Object.keys(vfs.files);
+      var totalBytes = computeCleanRepoBytes(vfs);
+      var visualExtra = (typeof window.__mgVisualReport === 'function') ? (window.__mgVisualReport() || '') : '';
+      var tierLabel = '';
+      var modelUsed = '';
+      var cachedTokens = 0;
+      var slicerParsed = null;
+
+      if (totalBytes <= TIER1_MAX_CHARS) {
+        tierLabel = 'Tier 1 Full-Repo';
+        var bundle1 = buildNumberedFilesBundle(allPaths, vfs, TIER1_MAX_CHARS + 40000);
+        var dyn1 = (visualExtra ? ('\n' + visualExtra + '\n') : '') + '\n=== RAW HUMAN REQUEST ===\n' + effPrompt;
+        var res1 = await callGeminiJson(apiKey, SLICER_SYS_PROMPT, SLICER_SCHEMA, bundle1.text, dyn1, {
+          signal: ctrl.signal,
+          maxTokens: 2048,
+          onTry: function (mid, idx) {
+            if (!opts.speculative && window.__patchLoop) {
+              window.__patchLoop.set(12 + idx * 3, '🧠 Tier 1 compiling (' + mid + ')…', { phase: 'map' });
+            }
+          }
+        });
+        modelUsed = res1.model;
+        cachedTokens = res1.cachedTokens || 0;
+        slicerParsed = res1.parsed;
+      } else {
+        tierLabel = 'Tier 2 Skeleton→Slice';
+        var skeleton = vfs.buildSkeleton(36000);
+        var dynHop1 = (visualExtra ? ('\n' + visualExtra + '\n') : '') + '\n=== RAW HUMAN REQUEST ===\n' + effPrompt;
+
+        var hop1 = await callGeminiJson(apiKey, ROUTER_SYS_PROMPT, ROUTER_SCHEMA, skeleton, dynHop1, {
+          signal: ctrl.signal,
+          maxTokens: 768,
+          onTry: function (mid) {
+            if (!opts.speculative && window.__patchLoop) {
+              window.__patchLoop.set(14, '🧭 Tier 2 Hop 1 routing files (' + mid + ')…', { phase: 'map' });
+            }
+          }
+        });
+        cachedTokens += (hop1.cachedTokens || 0);
+
+        var picked = [];
+        var rawCands = (hop1.parsed && Array.isArray(hop1.parsed.candidate_files)) ? hop1.parsed.candidate_files : [];
+        for (var c = 0; c < rawCands.length; c++) {
+          var resolved = resolveVfsPath(rawCands[c], vfs);
+          if (resolved && picked.indexOf(resolved) < 0) picked.push(resolved);
+        }
+        if (picked.length < 2) {
+          var kwHits = scoreFilesByKeywords(effPrompt + ' ' + ((hop1.parsed && hop1.parsed.search_terms) || []).join(' '), vfs, 4);
+          kwHits.forEach(function (kp) { if (picked.indexOf(kp) < 0) picked.push(kp); });
+        }
+        if (!picked.length && vfs.activeFile) picked.push(vfs.activeFile);
+        picked = picked.slice(0, MAX_CAND_FILES);
+
+        var bundle2 = buildNumberedFilesBundle(picked, vfs, TIER2_HOP2_CHARS);
+        var dynHop2 = [
+          'ROUTER SUMMARY: ' + String((hop1.parsed && hop1.parsed.intent_summary) || ''),
+          (hop1.parsed && Array.isArray(hop1.parsed.search_terms) && hop1.parsed.search_terms.length)
+            ? ('KEY TERMS: ' + hop1.parsed.search_terms.join(', ')) : '',
+          visualExtra,
+          '=== RAW HUMAN REQUEST ===',
+          effPrompt
+        ].filter(Boolean).join('\n');
+
+        var hop2 = await callGeminiJson(apiKey, SLICER_SYS_PROMPT, SLICER_SCHEMA, bundle2.text, dynHop2, {
+          signal: ctrl.signal,
+          maxTokens: 2048,
+          onTry: function (mid) {
+            if (!opts.speculative && window.__patchLoop) {
+              window.__patchLoop.set(22, '✂️ Tier 2 Hop 2 slicing ' + picked.length + ' file(s) (' + mid + ')…', { phase: 'map' });
+            }
+          }
+        });
+        modelUsed = hop2.model;
+        cachedTokens += (hop2.cachedTokens || 0);
+        slicerParsed = hop2.parsed;
+      }
+
+      var mergedSlices = mergeAndVerifyMultiFileSlices(
+        slicerParsed.target_slices || [],
+        slicerParsed.search_anchors || [],
+        vfs
+      );
+      var built = assembleMultiFileOneShotPayload(
+        slicerParsed,
+        mergedSlices,
+        effPrompt,
+        { tierLabel: tierLabel, model: modelUsed },
+        vfs
+      );
+
+      mg.warmState = {
+        sig: repoSig,
+        model: modelUsed,
+        at: Date.now(),
+        cachedTokens: cachedTokens || mg.warmState.cachedTokens,
+        inflight: false
+      };
+
+      var result = {
+        key: cacheKey,
+        prompt: effPrompt,
+        tier: tierLabel,
+        payload: built.payload,
+        slicesCount: built.slicesCount,
+        filesCount: built.filesCount,
+        summary: String(slicerParsed.intent_summary || 'Multi-File 1-Shot Ready'),
+        model: modelUsed,
+        cachedTokens: cachedTokens,
+        ms: Date.now() - t0
+      };
+      mg.cache = result;
+      mg.lastError = '';
+      return result;
+    })();
+
+    mg.inflightPromise = run;
+    refreshMultiBtnVisual();
+
+    try {
+      return await run;
+    } catch (err) {
+      if (err && err.message !== 'ABORTED') mg.lastError = err.message || String(err);
+      throw err;
+    } finally {
+      if (mg.inflightPromise === run) {
+        mg.inflightPromise = null;
+        mg.inflightKey = '';
+      }
+      refreshMultiBtnVisual();
+    }
+  }
+
+  function extractMultiFileSymbols(filePath, text) {
+    var lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+    var ext = (filePath.split('.').pop() || '').toLowerCase();
+    var syms = [];
+
+    function findBlockEnd(startIdx, maxScan) {
+      var depth = 0, opened = false, lim = Math.min(lines.length, startIdx + (maxScan || 280));
+      for (var i = startIdx; i < lim; i++) {
+        var ln = lines[i].replace(/\/\/.*$/, '');
+        for (var c = 0; c < ln.length; c++) {
+          if (ln[c] === '{') { depth++; opened = true; }
+          else if (ln[c] === '}') { depth--; if (opened && depth <= 0) return i + 1; }
+        }
+      }
+      return Math.min(lines.length, startIdx + 35);
+    }
+
+    if (ext === 'kt' || ext === 'kts' || ext === 'java') {
+      var ktRe = /^[ \t]*(?:(?:public|private|internal|protected|override|open|abstract|sealed|data|inline|suspend|companion)\s+)*(class|object|interface|fun)\s+([A-Za-z_][\w]*)/;
+      for (var i = 0; i < lines.length; i++) {
+        var km = ktRe.exec(lines[i]);
+        if (km) syms.push({ name: km[2], start: i + 1, end: findBlockEnd(i, 300) });
+      }
+      return syms;
+    }
+    if (window.__v5Ctx && typeof window.__v5Ctx.extractSymbols === 'function') {
+      return window.__v5Ctx.extractSymbols(filePath, text);
+    }
+    return syms;
+  }
+
+  function parseMultiPullSpecs(rawText, defaultPath) {
+    var raw = String(rawText || '').replace(/\r\n/g, '\n');
+    if (/^[ \t]*(?:\[CMP INTERNAL SLICE|PATCHING SESSION)/m.test(raw)) {
+      return { ok: false, hasExplicitEnd: false, specs: [] };
+    }
+    if (raw.indexOf(TOK_PULL) < 0) return { ok: false, hasExplicitEnd: false, specs: [] };
+
+    raw = raw.replace(new RegExp('^[ \\t]*' + TOK_PULL + '[ \\t]+(.+?)[ \\t]+' + TOK_END_PULL + '[ \\t]*$', 'gm'), function (_, body) {
+      return TOK_PULL + '\n' + body.trim().split(/\s+/).join('\n') + '\n' + TOK_END_PULL;
+    });
+
+    var startRe = new RegExp('^[ \\t]*' + TOK_PULL + '[ \\t]*$', 'gm');
+    var endRe   = new RegExp('^[ \\t]*' + TOK_END_PULL + '[ \\t]*$', 'm');
+    var bodies = [], hasExplicitEnd = false, sm;
+    while ((sm = startRe.exec(raw)) !== null) {
+      var after = raw.slice(sm.index + sm[0].length);
+      var em = endRe.exec(after);
+      if (em) {
+        bodies.push(after.slice(0, em.index));
+        hasExplicitEnd = true;
+        startRe.lastIndex = sm.index + sm[0].length + em.index + em[0].length;
+      } else {
+        bodies.push(after);
+        hasExplicitEnd = false;
+        break;
+      }
+    }
+    if (!bodies.length) return { ok: false, hasExplicitEnd: false, specs: [] };
+
+    var defPath = cleanPath(defaultPath || '');
+    var specs = [];
+    var lines = bodies.join('\n').split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i].trim().replace(/^[-*]\s+/, '').replace(/^\x60|\x60$/g, '').trim();
+      if (!ln || FENCE_RE.test(ln)) continue;
+      if (ln === TOK_END_PULL) break;
+
+      var force = false;
+      if (/^force:/i.test(ln)) { force = true; ln = ln.slice(6).trim(); }
+
+      if (/^grep:/i.test(ln)) {
+        var qRaw = ln.slice(5).trim();
+        var col = qRaw.indexOf(':');
+        var scopePath = '';
+        var query = qRaw;
+        if (col > 0) {
+          var maybeP = qRaw.slice(0, col).trim();
+          if (/[/.]/.test(maybeP) && !/\s/.test(maybeP)) {
+            scopePath = cleanPath(maybeP);
+            query = qRaw.slice(col + 1).trim();
+          }
+        }
+        if (query) specs.push({ kind: 'grep', path: scopePath, query: query, force: force });
+        continue;
+      }
+
+      var rangeM = /^([^:#\s]*):(\d+)(?:-(\d+))?$/.exec(ln);
+      if (rangeM) {
+        var s1 = Math.max(1, parseInt(rangeM[2], 10) || 1);
+        var s2 = rangeM[3] ? Math.max(s1, parseInt(rangeM[3], 10) || s1) : (s1 + 45);
+        specs.push({ kind: 'range', path: cleanPath(rangeM[1]) || defPath, start: s1, end: s2, force: force });
+        continue;
+      }
+
+      var symM = /^([^#\s]*)#(.+)$/.exec(ln);
+      if (symM) {
+        specs.push({ kind: 'symbol', path: cleanPath(symM[1]) || defPath, symbol: symM[2].trim(), force: force });
+        continue;
+      }
+
+      var fp = cleanPath(ln);
+      if (fp && fp.indexOf('..') < 0 && !/\s/.test(fp)) {
+        specs.push({ kind: 'file', path: fp, force: force });
+      }
+    }
+    return { ok: specs.length > 0, hasExplicitEnd: hasExplicitEnd, specs: specs };
+  }
+
+  var mfSentSlices = Object.create(null);
+  var mfPullHops = 0;
+
+  function resolveMultiFilePull(specs, vfsRef, turnTag) {
+    var vfs = vfsRef || window.__vfs;
+    var allPaths = vfs.getFilePaths ? vfs.getFilePaths() : Object.keys(vfs.files);
+    var chunks = [];
+    var totalChars = 0;
+    var MAX_CHARS = 26000;
+
+    function addFileSlice(fp, start1, end1, force, explicitRange) {
+      var f = vfs.files[fp];
+      if (!f || f.deleted) return;
+      var lines = f.content.replace(/\r\n/g, '\n').split('\n');
+      var cap = explicitRange ? 400 : 240;
+      var s1 = Math.max(1, Math.min(lines.length, start1));
+      var e1 = Math.max(s1, Math.min(lines.length, end1));
+      var capped = false;
+      if (e1 - s1 + 1 > cap) { e1 = s1 + cap - 1; capped = true; }
+      var body = lines.slice(s1 - 1, e1).join('\n');
+      var h = fastHash(body);
+      var key = fp + ':' + s1 + '-' + e1;
+      if (!force && mfSentSlices[key] && mfSentSlices[key].hash === h) {
+        chunks.push('[ALREADY IN CHAT] ' + key + ' (unchanged since ' + mfSentSlices[key].turn + ' — reuse lines above or prefix force:)');
+        return;
+      }
+      var hdr = '==== SLICE: ' + fp + ' (L' + s1 + '-L' + e1 + ' / ' + lines.length + 'L' + (capped ? ', capped' : '') + ') ====';
+      var block = hdr + '\n' + body;
+      if (totalChars > 0 && totalChars + block.length > MAX_CHARS) {
+        chunks.push('[BUDGET CAP] Deferred: ' + fp + ':' + s1 + '-' + e1);
+        return;
+      }
+      chunks.push(block);
+      totalChars += block.length;
+      mfSentSlices[key] = { hash: h, turn: turnTag || 'earlier' };
+    }
+
+    for (var i = 0; i < specs.length; i++) {
+      var sp = specs[i];
+      if (sp.kind === 'grep') {
+        var qLo = sp.query.toLowerCase();
+        var targets = allPaths;
+        if (sp.path) {
+          var exact = resolveVfsPath(sp.path, vfs);
+          targets = exact ? [exact] : allPaths.filter(function (p) { return p.toLowerCase().indexOf(sp.path.toLowerCase()) >= 0; });
+        }
+        var hits = [];
+        for (var ti = 0; ti < targets.length && hits.length < 45; ti++) {
+          var tp = targets[ti];
+          var tf = vfs.files[tp];
+          if (!tf || tf.deleted) continue;
+          var tLines = tf.content.replace(/\r\n/g, '\n').split('\n');
+          for (var li = 0; li < tLines.length && hits.length < 45; li++) {
+            if (tLines[li].toLowerCase().indexOf(qLo) >= 0) {
+              hits.push(tp + ':L' + (li + 1) + ': ' + tLines[li].trim().slice(0, 140));
+            }
+          }
+        }
+        var gBlock = '==== GREP: ' + (sp.path ? (sp.path + ':') : '(all files) ') + sp.query + ' (' + hits.length + ' hit' + (hits.length === 1 ? '' : 's') + ') ====\n' +
+          (hits.length ? hits.join('\n') : '(no matches)');
+        chunks.push(gBlock);
+        totalChars += gBlock.length;
+        continue;
+      }
+
+      var resolved = resolveVfsPath(sp.path || vfs.activeFile, vfs);
+      if (!resolved) {
+        var near = allPaths.filter(function (p) {
+          var base = (sp.path || '').split('/').pop().toLowerCase();
+          return base && p.toLowerCase().indexOf(base) >= 0;
+        }).slice(0, 8);
+        chunks.push('[FILE NOT FOUND] "' + sp.path + '"' + (near.length ? (' — did you mean: ' + near.join(', ')) : ''));
+        continue;
+      }
+
+      if (sp.kind === 'range') {
+        addFileSlice(resolved, sp.start, sp.end, sp.force, true);
+      } else if (sp.kind === 'symbol') {
+        var syms = extractMultiFileSymbols(resolved, vfs.files[resolved].content);
+        var want = sp.symbol.toLowerCase();
+        var bare = want.replace(/^#/, '');
+        var hit = syms.find(function (x) { return x.name.toLowerCase() === want || x.name.toLowerCase() === bare || x.name.toLowerCase() === '#' + bare; })
+          || syms.find(function (x) { return x.name.toLowerCase().indexOf(bare) >= 0; });
+        if (hit) {
+          addFileSlice(resolved, Math.max(1, hit.start - 3), hit.end + 3, sp.force, false);
+        } else {
+          var fLines = vfs.files[resolved].content.replace(/\r\n/g, '\n').split('\n');
+          var first = -1;
+          for (var k = 0; k < fLines.length; k++) {
+            if (fLines[k].toLowerCase().indexOf(bare) >= 0) { first = k + 1; break; }
+          }
+          if (first > 0) addFileSlice(resolved, Math.max(1, first - 15), first + 45, sp.force, false);
+          else chunks.push('[SYMBOL NOT FOUND] ' + resolved + '#' + sp.symbol + ' — available: ' + syms.slice(0, 18).map(function (s) { return s.name + ':' + s.start; }).join(', '));
+        }
+      } else if (sp.kind === 'file') {
+        var fLen = vfs.files[resolved].content.replace(/\r\n/g, '\n').split('\n').length;
+        addFileSlice(resolved, 1, Math.min(fLen, 240), sp.force, false);
+        if (fLen > 240) {
+          var sList = extractMultiFileSymbols(resolved, vfs.files[resolved].content).slice(0, 30);
+          if (sList.length) chunks.push('[MORE SYMBOLS IN ' + resolved + '] ' + sList.map(function (s) { return s.name + ':' + s.start + '-' + s.end; }).join(', '));
+        }
+      }
+    }
+
+    return { text: chunks.join('\n\n'), totalChars: totalChars };
+  }
+
+  function buildMultiFileV5FallbackPayload(instr, vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    var matchedFiles = scoreFilesByKeywords(instr, vfs, 8);
+    var skeleton = vfs.buildSkeleton(28000);
+    var visualExtra = (typeof window.__mgVisualReport === 'function') ? (window.__mgVisualReport() || '') : '';
+    var lines = [
+      'PATCHING SESSION INIT (MULTI-FILE MAP->SLICE->PATCH v5) — Repo: ' + vfs.repo + ' | Adapter: ' + vfs.adapter + ' | Branch: ' + vfs.branch,
+      'TOKEN RULE: Full repo code is NOT attached. Never guess OLD lines from memory.',
+      matchedFiles.length ? ('LIKELY RELEVANT FILES: ' + matchedFiles.join(', ')) : '',
+      '',
+      '=== REPOSITORY SKELETON (path (lines) | symbols) ===',
+      skeleton,
+      visualExtra,
+      '',
+      '=== STEP A: MULTI-FILE PULL (ZERO GUESSING) ===',
+      'Whenever you need exact lines before patching, reply ONLY with a pull block inside a fenced code block (no prose, no patch):',
+      TOK_PULL,
+      'path/to/file.kt:120-200',
+      'path/to/file.js#functionName',
+      'grep:searchTerm',
+      'grep:src/http-routes.js:routeName',
+      TOK_END_PULL,
+      '',
+      '=== STEP B: STRICT MULTI-FILE PATCH FORMAT ===',
+      'Output the ENTIRE patch inside ONE fenced code block:',
+      '==== FILE: path/to/file ====',
+      '<exact unique OLD lines>',
+      TOK_SPLIT,
+      '<NEW lines>',
+      '(Separate edits with ' + TOK_BLOCK + '. Use (CREATE) or (DELETE) in the FILE header when creating/deleting files.)',
+      'Immediately after the closing fence, output ONLY ' + TOK_END_PATCH + ' on its own line.',
+      'If ambiguous, explain briefly and end with ' + TOK_NEED_USER + '.',
+      '',
+      '[TASK ' + vfs.repo + '] ' + instr
+    ].filter(function (x) { return x !== ''; });
+    return lines.join('\n');
+  }
+
+  function wrapV5ForMultiFile() {
+    if (!window.__v5Ctx || window.__v5Ctx.__mfWrapped) return;
+    var orig = {
+      buildPayload: window.__v5Ctx.buildPayload,
+      parsePull: window.__v5Ctx.parsePull,
+      handlePull: window.__v5Ctx.handlePull,
+      invalidateSlices: window.__v5Ctx.invalidateSlices,
+      reset: window.__v5Ctx.reset
+    };
+
+    window.__v5Ctx.buildPayload = function (src, instr, repoName, filePath, extraBlocks, shotInfo, forceFresh) {
+      if (isMultiGateActive()) {
+        if (forceFresh) { mfSentSlices = Object.create(null); mfPullHops = 0; }
+        return buildMultiFileV5FallbackPayload(instr, window.__vfs);
+      }
+      return orig.buildPayload(src, instr, repoName, filePath, extraBlocks, shotInfo, forceFresh);
+    };
+
+    window.__v5Ctx.parsePull = function (rawText) {
+      if (isMultiGateActive()) {
+        return parseMultiPullSpecs(rawText, window.__vfs.activeFile || '');
+      }
+      return orig.parsePull(rawText);
+    };
+
+    window.__v5Ctx.handlePull = async function (pullReq, rawText, fromClip) {
+      if (!isMultiGateActive()) return orig.handlePull(pullReq, rawText, fromClip);
+      if (!pullReq || !pullReq.ok) return false;
+
+      mfPullHops++;
+      var MAX_HOPS = 6;
+      var vfs = window.__vfs;
+      var replyMsg = '';
+      if (mfPullHops > MAX_HOPS) {
+        replyMsg = '[CMP MULTI-FILE SLICE CAP] Maximum pull hops (' + MAX_HOPS + ') reached. Produce the final multi-file patch now using ==== FILE: path ====, unique OLD, ' + TOK_SPLIT + ', NEW, and ' + TOK_END_PATCH + '.';
+      } else {
+        if (window.__patchLoop) window.__patchLoop.set(Math.min(50, 22 + mfPullHops * 5), '📥 Multi-file pull hop ' + mfPullHops + '/' + MAX_HOPS + '…', { phase: 'pull' });
+        var res = resolveMultiFilePull(pullReq.specs, vfs, 'pull#' + mfPullHops);
+        replyMsg = [
+          '[CMP INTERNAL SLICE #' + mfPullHops + '/' + MAX_HOPS + ' — ' + vfs.repo + ' (' + vfs.adapter + ')]',
+          res.text,
+          '',
+          'Emit another ' + TOK_PULL + ' ... ' + TOK_END_PULL + ' if needed, or emit ONE fenced multi-file patch block (==== FILE: path ====, unique OLD, ' + TOK_SPLIT + ', NEW) + ' + TOK_END_PATCH + '.'
+        ].join('\n');
+      }
+
+      var payload = replyMsg + '\u200B\u200B\u200B';
+      window.isInternalCopy = true;
+      window.lastClip = payload;
+      var sent = window.__extSend ? window.__extSend(payload) : false;
+      var hopLabel = Math.min(mfPullHops, MAX_HOPS) + '/' + MAX_HOPS;
+      if (sent) {
+        if (window.__apMarkSeen) window.__apMarkSeen(payload);
+        if (typeof window.toast === 'function') window.toast('📥 Multi-file pull ' + hopLabel + ' sent to AI', 2500);
+      } else {
+        try {
+          await window.__copyText(payload);
+          window.__v5PendingReply = null;
+          if (window.__apMarkSeen) window.__apMarkSeen(payload);
+          if (typeof window.toast === 'function') window.toast('📥 Multi-file pull ' + hopLabel + ' copied — paste into AI', 3500);
+        } catch (ce) {
+          window.__v5PendingReply = { payload: payload, hopLabel: hopLabel };
+          if (typeof window.toast === 'function') window.toast('📥 Slice ready (' + hopLabel + ') — click ⌘ to copy', 5000);
+        }
+      }
+      setTimeout(function () { window.isInternalCopy = false; }, 1500);
+      return true;
+    };
+
+    window.__v5Ctx.invalidateSlices = function () {
+      mfSentSlices = Object.create(null);
+      mfPullHops = 0;
+      orig.invalidateSlices();
+    };
+
+    window.__v5Ctx.reset = function (repoName) {
+      mfSentSlices = Object.create(null);
+      mfPullHops = 0;
+      mg.cache = null;
+      mg.lastError = '';
+      orig.reset(repoName);
+    };
+
+    window.__v5Ctx.__mfWrapped = true;
+  }
+
+  function setBtnState(mode, titleText) {
+    var btn = document.getElementById('payloadBtn');
+    if (!btn) return;
+    btn.classList.remove('gate-locked', 'gate-ready', 'ng-typing', 'ng-warming', 'ng-working', 'ng-ready', 'ng-off');
+    if (mode) btn.classList.add(mode);
+    if (titleText) btn.title = titleText;
+  }
+
+  function isMultiRepoHot() {
+    if (!isMultiGateActive()) return false;
+    var sig = getRepoWorkspaceSig(window.__vfs);
+    return mg.warmState.sig === sig && (Date.now() - mg.warmState.at) < CACHE_REWARM_MS;
+  }
+
+  function refreshMultiBtnVisual() {
+    if (!isMultiGateActive()) return;
+    if (isBypass()) {
+      setBtnState('ng-off', 'Multi-File Neural Gateway OFF — will send V5 Skeleton Map (right-click ▲ to turn ON)');
+      return;
+    }
+    var inp = document.getElementById('aiInstruction');
+    var txt = inp ? (inp.value || '').trim() : '';
+    var vfs = window.__vfs;
+    var tierHint = computeCleanRepoBytes(vfs) <= TIER1_MAX_CHARS ? 'Tier 1' : 'Tier 2';
+    var hotTag = isMultiRepoHot() ? (' 🔥 ' + tierHint + ' Hot-Cached (' + mg.warmState.model + ')') : (' [' + vfs.adapter + ' · ' + tierHint + ']');
+
+    if (!txt) {
+      setBtnState('', '🔴 Idle' + hotTag + ' — Type your multi-file prompt');
+      return;
+    }
+    var k = getRepoWorkspaceSig(vfs) + '|' + txt;
+    if (mg.cache && mg.cache.key === k) {
+      setBtnState('ng-ready', '🟢 READY (' + mg.cache.tier + ', ' + mg.cache.model + ', ' + mg.cache.ms + 'ms, ' + mg.cache.slicesCount + ' slice(s) across ' + mg.cache.filesCount + ' file(s)) — click ▲');
+    } else if (mg.inflightPromise && mg.inflightKey === k) {
+      setBtnState(mg.busyClick ? 'ng-working' : 'ng-warming', '🟡 Compiling multi-file ' + tierHint + ' payload…');
+    } else if (mg.typingPending) {
+      setBtnState('ng-typing', '🟡 Typing' + hotTag + ' — pause briefly to auto-compile');
+    } else if (mg.lastError) {
+      setBtnState('', '🔴 Multi-file compile error (' + mg.lastError + ') — click ▲ to retry or fallback to V5 Skeleton');
+    } else {
+      setBtnState('', '🔴 Ready to compile' + hotTag);
+    }
+  }
+
+  async function prewarmMultiRepoCache(force) {
+    if (!isMultiGateActive() || isBypass() || mg.warmState.inflight || mg.inflightPromise) return;
+    var vfs = window.__vfs;
+    var sig = getRepoWorkspaceSig(vfs);
+    if (!force && mg.warmState.sig === sig && (Date.now() - mg.warmState.at) < CACHE_REWARM_MS) return;
+
+    var apiKey = await pullKeyFromFirebase();
+    if (!apiKey) return;
+
+    mg.warmState.inflight = true;
+    try {
+      var totalBytes = computeCleanRepoBytes(vfs);
+      var prefix = totalBytes <= TIER1_MAX_CHARS
+        ? buildNumberedFilesBundle(vfs.getFilePaths(), vfs, TIER1_MAX_CHARS + 40000).text
+        : vfs.buildSkeleton(36000);
+      var schema = totalBytes <= TIER1_MAX_CHARS ? SLICER_SCHEMA : ROUTER_SCHEMA;
+      var sys = totalBytes <= TIER1_MAX_CHARS ? SLICER_SYS_PROMPT : ROUTER_SYS_PROMPT;
+      var warmReply = totalBytes <= TIER1_MAX_CHARS
+        ? '{"intent_summary":"warm","neural_spec":"ok","target_slices":[]}'
+        : '{"intent_summary":"warm","candidate_files":[]}';
+
+      var res = await callGeminiJson(apiKey, sys, schema, prefix, '\n=== CACHE PREWARM ===\nReply immediately with ' + warmReply + '.', { maxTokens: 96 });
+      mg.warmState = {
+        sig: sig,
+        model: res.model,
+        at: Date.now(),
+        cachedTokens: res.cachedTokens || 0,
+        inflight: false
+      };
+      mg.lastError = '';
+      refreshMultiBtnVisual();
+    } catch (e) {
+      mg.warmState.inflight = false;
+    }
+  }
+
+  async function deliverMultiPayload(payloadText, rawPrompt, meta) {
+    window.isInternalCopy = true;
+    window.lastClip = payloadText;
+    var sent = (typeof window.__extSend === 'function') ? window.__extSend(payloadText) : false;
+    var copied = false;
+    try {
+      if (typeof window.__copyText === 'function') { await window.__copyText(payloadText); copied = true; }
+      else if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(payloadText); copied = true; }
+    } catch (e) {
+      if (!sent && typeof window.__extCopy === 'function') copied = !!window.__extCopy(payloadText);
+    }
+    if (!sent && !copied) throw new Error('Clipboard copy blocked');
+
+    window._payloadSeq = (window._payloadSeq || 0) + 1;
+    setTimeout(function () { window.isInternalCopy = false; }, 1500);
+    if (typeof window.__apMarkSeen === 'function') window.__apMarkSeen(payloadText);
+    if (window.__patchLoop) {
+      window.__patchLoop.start(30, meta.loopMsg, { phase: meta.phase || 'code' });
+    }
+    if (typeof window._autoArm === 'function') window._autoArm(rawPrompt);
+    var stL = document.getElementById('statusLeft');
+    if (stL) stL.textContent = meta.statusMsg;
+    if (typeof window.toast === 'function') window.toast(meta.toastMsg, 3000);
+  }
+
+  function scheduleMultiWarmup(delayMs) {
+    clearTimeout(mg.debounceTimer);
+    if (!isMultiGateActive()) return;
+    if (isBypass()) { mg.typingPending = false; refreshMultiBtnVisual(); return; }
+
+    var inp = document.getElementById('aiInstruction');
+    var txt = inp ? (inp.value || '').trim() : '';
+    var k = getRepoWorkspaceSig(window.__vfs) + '|' + txt;
+
+    if (mg.abortCtrl && mg.inflightKey !== k) {
+      try { mg.abortCtrl.abort(); } catch (e) {}
+      mg.abortCtrl = null;
+    }
+    if (!txt || txt.indexOf('=>') >= 0) {
+      mg.typingPending = false;
+      mg.lastError = '';
+      refreshMultiBtnVisual();
+      return;
+    }
+    if (mg.cache && mg.cache.key === k) {
+      mg.typingPending = false;
+      refreshMultiBtnVisual();
+      return;
+    }
+    mg.typingPending = true;
+    mg.lastError = '';
+    refreshMultiBtnVisual();
+    if (txt.length < MIN_WARM_CHARS) return;
+
+    mg.debounceTimer = setTimeout(function () {
+      mg.typingPending = false;
+      if (!isMultiGateActive() || isBypass()) { refreshMultiBtnVisual(); return; }
+      var curInp = document.getElementById('aiInstruction');
+      var curTxt = curInp ? (curInp.value || '').trim() : '';
+      if (!curTxt || curTxt.length < MIN_WARM_CHARS || curTxt.indexOf('=>') >= 0) { refreshMultiBtnVisual(); return; }
+      compileMultiFilePayload(curTxt, { speculative: true }).catch(function () { refreshMultiBtnVisual(); });
+    }, typeof delayMs === 'number' ? delayMs : DEBOUNCE_MS);
+  }
+
+  function attachMultiGatewayHooks() {
+    var payloadBtn = document.getElementById('payloadBtn');
+    var aiInput = document.getElementById('aiInstruction');
+
+    if (payloadBtn && !payloadBtn.__mgHooked) {
+      payloadBtn.__mgHooked = true;
+      payloadBtn.addEventListener('click', async function (e) {
+        if (!isMultiGateActive()) return;
+        var inp = document.getElementById('aiInstruction');
+        var rawPrompt = inp ? (inp.value || '').trim() : '';
+        if (!rawPrompt) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (typeof window.toast === 'function') window.toast('⚠️ Type your prompt for ' + window.__vfs.repo + ' first', 2500);
+          return;
+        }
+        if (rawPrompt.indexOf('=>') >= 0) return;
+
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        clearTimeout(mg.debounceTimer);
+        mg.typingPending = false;
+
+        if (mg.busyClick) return;
+        mg.busyClick = true;
+        refreshMultiBtnVisual();
+
+        try {
+          if (isBypass() || e.shiftKey) {
+            var v5Pay = buildMultiFileV5FallbackPayload(rawPrompt, window.__vfs) + '\u200B\u200B\u200B';
+            await deliverMultiPayload(v5Pay, rawPrompt, {
+              phase: 'map',
+              loopMsg: '🗺️ Multi-File V5 Skeleton copied — awaiting ===PULL=== or patch…',
+              statusMsg: '🗺️ Multi-File V5 Skeleton sent (' + window.__vfs.adapter + ')',
+              toastMsg: '🗺️ Multi-File V5 Skeleton copied — paste into AI'
+            });
+            return;
+          }
+
+          var k = getRepoWorkspaceSig(window.__vfs) + '|' + rawPrompt;
+          if (!mg.cache || mg.cache.key !== k) {
+            setBtnState('ng-working', '🟡 Compiling Multi-File 1-Shot Payload…');
+            if (window.__patchLoop) window.__patchLoop.start(10, '🧠 Compiling multi-file slices…', { phase: 'map' });
+          }
+
+          var res = await compileMultiFilePayload(rawPrompt, { speculative: false });
+          await deliverMultiPayload(res.payload, rawPrompt, {
+            phase: 'code',
+            loopMsg: '⚡ ' + res.tier + ' Ready (' + res.ms + 'ms, ' + res.slicesCount + ' slice(s) / ' + res.filesCount + ' file(s))…',
+            statusMsg: '⚡ Multi-File 1-Shot (' + res.model + ', ' + res.ms + 'ms) — ' + res.summary,
+            toastMsg: '⚡ MULTI 1-SHOT (' + res.filesCount + ' files, ' + res.ms + 'ms) — ' + res.summary
+          });
+        } catch (err) {
+          var msg = (err && err.message) ? err.message : String(err);
+          if (msg !== 'ABORTED') {
+            if (typeof window.toast === 'function') window.toast('⚠️ Multi-Gate fallback to V5 Skeleton (' + msg.slice(0, 60) + ')', 3500);
+            try {
+              var fbPay = buildMultiFileV5FallbackPayload(rawPrompt, window.__vfs) + '\u200B\u200B\u200B';
+              await deliverMultiPayload(fbPay, rawPrompt, {
+                phase: 'map',
+                loopMsg: '🗺️ Multi-File V5 Skeleton copied (fallback)…',
+                statusMsg: '🗺️ V5 Skeleton fallback active',
+                toastMsg: '🗺️ Multi-File V5 Skeleton copied — paste into AI'
+              });
+            } catch (e2) {}
+          }
+        } finally {
+          mg.busyClick = false;
+          refreshMultiBtnVisual();
+        }
+      }, true);
+    }
+
+    if (aiInput && !aiInput.__mgHooked) {
+      aiInput.__mgHooked = true;
+      aiInput.addEventListener('input', function () {
+        if (isMultiGateActive()) scheduleMultiWarmup();
+      });
+    }
+  }
+
+  var lastWarmSig = '';
+  if (typeof setInterval === 'function' && typeof document !== 'undefined') {
+    setInterval(function () {
+      if (!isMultiGateActive() || isBypass() || document.hidden) return;
+      var sig = getRepoWorkspaceSig(window.__vfs);
+      if (sig && (sig !== lastWarmSig || !isMultiRepoHot())) {
+        lastWarmSig = sig;
+        prewarmMultiRepoCache(false);
+        refreshMultiBtnVisual();
+      }
+    }, 2200);
+  }
+
+  window.__multiGate = {
+    isActive: isMultiGateActive,
+    resolveVfsPath: resolveVfsPath,
+    scoreFilesByKeywords: scoreFilesByKeywords,
+    compileMultiFilePayload: compileMultiFilePayload,
+    mergeAndVerifyMultiFileSlices: mergeAndVerifyMultiFileSlices,
+    parseMultiPullSpecs: parseMultiPullSpecs,
+    resolveMultiFilePull: resolveMultiFilePull,
+    buildMultiFileV5FallbackPayload: buildMultiFileV5FallbackPayload,
+    refreshBtnVisual: refreshMultiBtnVisual,
+    scheduleWarmup: scheduleMultiWarmup,
+    resetCache: function () { mg.cache = null; mg.lastError = ''; mfSentSlices = Object.create(null); mfPullHops = 0; }
+  };
+
+  wrapV5ForMultiFile();
+  attachMultiGatewayHooks();
+})();
+</script>
+<!-- CMP_MULTIGATE_END -->
+
 <!-- CMP_GATE_SCRIPT_START -->
 <script id="cmp-gate-script">
 (function () {
@@ -8105,6 +9361,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
 
   function refreshBtnVisual() {
+    if (window.__multiGateActive && window.__multiGateActive()) return;
     if (isBypass()) {
       setBtnState('ng-off', 'Neural Gateway OFF (right-click ▲ to turn ON)');
       return;
@@ -9104,6 +10361,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
 
   async function prewarmRepoCache(force) {
+    if (window.__multiGateActive && window.__multiGateActive()) return;
     if (isBypass() || ng.warmState.inflight || ng.inflightPromise) return;
     var src = getRawSource();
     if (!src || src.length < 2500) return;
@@ -9431,6 +10689,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
 
   function scheduleSpeculativeWarmup(customDelay) {
+    if (window.__multiGateActive && window.__multiGateActive()) return;
     clearTimeout(ng.debounceTimer);
     if (isBypass()) {
       ng.typingPending = false;
@@ -9481,6 +10740,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
 
   async function handlePayloadClick(e, payloadBtn) {
+    if (window.__multiGateActive && window.__multiGateActive()) return;
     if (ng.passThroughOnce || isBypass() || e.shiftKey) return;
     var inp = document.getElementById('aiInstruction');
     var rawPrompt = inp ? (inp.value || '').trim() : '';
