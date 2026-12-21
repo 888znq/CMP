@@ -12725,5 +12725,173 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 })();
 </script>
 <!-- CMP_BUILD_TRACKER_END -->
+
+<!-- CMP_HOTPUSH_START -->
+<script id="cmp-hotpush-core">
+(function () {
+  'use strict';
+
+  var FB_BASE = 'https://system-data-bf026-default-rtdb.asia-southeast1.firebasedatabase.app';
+  var THEME_PATH = 'app/src/main/assets/q_theme.json';
+  var UI_PREFIX  = 'app/src/main/assets/ui/';
+
+  function isHotCosmeticFile(path) {
+    var p = String(path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    return p === THEME_PATH || p.indexOf(UI_PREFIX) === 0;
+  }
+
+  function isHotPushEligible(dirtyPaths, vfs) {
+    if (!vfs || vfs.adapter !== 'android-apk') return false;
+    if (!Array.isArray(dirtyPaths) || !dirtyPaths.length) return false;
+    for (var i = 0; i < dirtyPaths.length; i++) {
+      var p = dirtyPaths[i];
+      var f = vfs.files && vfs.files[p];
+      if (!f || f.deleted) return false;
+      if (!isHotCosmeticFile(p)) return false;
+    }
+    return true;
+  }
+
+  async function fbPutJson(path, obj) {
+    if (typeof window.__hpCustomFetch === 'function') {
+      return await window.__hpCustomFetch('PUT', path, obj);
+    }
+    var res = await fetch(FB_BASE + '/' + path, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(obj)
+    });
+    return res.ok;
+  }
+
+  async function fbGetJson(path) {
+    if (typeof window.__hpCustomFetch === 'function') {
+      return await window.__hpCustomFetch('GET', path, null);
+    }
+    try {
+      var res = await fetch(FB_BASE + '/' + path + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (e) { return null; }
+  }
+
+  async function publishHotCacheToFirebase(dirtyPaths, vfs, commitSha) {
+    var now = Date.now();
+    var hasTheme = dirtyPaths.indexOf(THEME_PATH) >= 0;
+    var uiPaths = dirtyPaths.filter(function (p) { return p.indexOf(UI_PREFIX) === 0; });
+
+    if (hasTheme) {
+      var rawTheme = vfs.files[THEME_PATH] ? vfs.files[THEME_PATH].content : '';
+      var parsedTheme = JSON.parse(rawTheme);
+      var okTheme = await fbPutJson('q_hot/theme.json', parsedTheme);
+      if (!okTheme) throw new Error('Firebase PUT q_hot/theme.json failed');
+    }
+
+    if (uiPaths.length) {
+      var uiMap = (await fbGetJson('q_hot/ui.json')) || {};
+      uiPaths.forEach(function (p) {
+        var rel = p.slice(UI_PREFIX.length);
+        var key = rel.replace(/\//g, '__SLASH__').replace(/[.#$\[\]]/g, '_');
+        uiMap[key] = vfs.files[p].content;
+      });
+      var okUi = await fbPutJson('q_hot/ui.json', uiMap);
+      if (!okUi) throw new Error('Firebase PUT q_hot/ui.json failed');
+    }
+
+    var prevMeta = (await fbGetJson('q_hot/meta.json')) || {};
+    var nextMeta = {
+      rev: now,
+      themeRev: hasTheme ? now : (prevMeta.themeRev || 0),
+      uiRev: uiPaths.length ? now : (prevMeta.uiRev || 0),
+      sha: commitSha ? String(commitSha).slice(0, 7) : '',
+      repo: vfs.repo || '',
+      files: dirtyPaths.slice()
+    };
+    var okMeta = await fbPutJson('q_hot/meta.json', nextMeta);
+    if (!okMeta) throw new Error('Firebase PUT q_hot/meta.json failed');
+    return nextMeta;
+  }
+
+  function wireHotPushHooks() {
+    var vfs = window.__vfs;
+    if (vfs && !vfs.__hotPushWrapped) {
+      // 1. Add HOT-THEME HINT into repo skeleton so Neural Gateway targets q_theme.json for cosmetic requests
+      var origSkeleton = vfs.buildSkeleton;
+      vfs.buildSkeleton = function (maxChars) {
+        var base = origSkeleton.apply(this, arguments);
+        if (vfs.adapter === 'android-apk' && vfs.files && vfs.files[THEME_PATH] && !vfs.files[THEME_PATH].deleted) {
+          return 'HOT-THEME HINT: For orb/background/surface/accent/UI color or cosmetic changes on this APK, edit ' + THEME_PATH + ' (instant <2s hot-push to phone via Firebase without Gradle rebuild).\n' + base;
+        }
+        return base;
+      };
+
+      // 2. Intercept atomicCommitPush: auto-route cosmetic-only edits via [skip ci] + instant Firebase hot-push
+      var origPush = vfs.atomicCommitPush;
+      vfs.atomicCommitPush = async function (commitMsg) {
+        if (typeof vfs.syncMirrorFromSource === 'function') vfs.syncMirrorFromSource();
+        var dirty = vfs.getDirtyPaths ? vfs.getDirtyPaths() : [];
+        if (!isHotPushEligible(dirty, vfs)) {
+          return await origPush.apply(this, arguments);
+        }
+
+        // Snapshot contents BEFORE origPush clears dirty flags
+        var snapFiles = Object.create(null);
+        dirty.forEach(function (p) { snapFiles[p] = { content: vfs.files[p].content }; });
+
+        var skipMsg = /\[skip ci\]/i.test(String(commitMsg || '')) ? commitMsg : (commitMsg + ' [skip ci]');
+        window.__skipNextBuildTrack = true;
+        var ok = false;
+        try {
+          ok = await origPush.call(this, skipMsg);
+        } finally {
+          window.__skipNextBuildTrack = false;
+        }
+        if (!ok) return false;
+
+        try {
+          var sha = (window._lastPushMeta && window._lastPushMeta.commitSha) || vfs.headSha || '';
+          var meta = await publishHotCacheToFirebase(dirty, { repo: vfs.repo, files: snapFiles }, sha);
+          if (window.__patchLoop) {
+            window.__patchLoop.finish(100, '⚡ Hot-Cache pushed to phone (<2s) [skip ci]', false);
+          }
+          var stL = document.getElementById('statusLeft');
+          if (stL) stL.textContent = '⚡ Hot-Cache pushed (' + dirty.length + ' file) @ ' + (meta.sha || 'ok') + ' — phone updates in <2s';
+          if (typeof window.toast === 'function') {
+            window.toast('⚡ HOT-CACHE PUSHED (<2s) — no APK rebuild needed!', 3600);
+          }
+          return true;
+        } catch (err) {
+          if (typeof window.toast === 'function') {
+            window.toast('⚠️ Git saved, but Firebase hot-push failed: ' + ((err && err.message) || err), 5500);
+          }
+          return true;
+        }
+      };
+
+      vfs.__hotPushWrapped = true;
+    }
+
+    // 3. Skip Actions polling when a [skip ci] hot-push just ran
+    if (window.__patchLoop && !window.__patchLoop.__hpWrapped) {
+      var origOnPushed = window.__patchLoop.onPushed;
+      window.__patchLoop.onPushed = function (repo, branch, commitSha, filePath) {
+        if (window.__skipNextBuildTrack) return;
+        return origOnPushed.apply(this, arguments);
+      };
+      window.__patchLoop.__hpWrapped = true;
+    }
+  }
+
+  window.__hotPush = {
+    isHotCosmeticFile: isHotCosmeticFile,
+    isHotPushEligible: isHotPushEligible,
+    publishHotCacheToFirebase: publishHotCacheToFirebase,
+    wireHotPushHooks: wireHotPushHooks
+  };
+
+  wireHotPushHooks();
+})();
+</script>
+<!-- CMP_HOTPUSH_END -->
 </body>
 </html>
