@@ -5842,19 +5842,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
   var KEY_STORAGE = 'aicompiler_gate_key';
   var BYPASS_STORAGE = 'aicompiler_gate_bypass';
+  var FB_PATH = 'cmp_config/gate_gemini_key';
+  var HARDCODED_KEY = "AIzaSyC-6ghoy8nGTNIBzmWSOoPiHiea19RG8Iw";
+  var DETECTED_DB_URL = "https://system-data-bf026-default-rtdb.asia-southeast1.firebasedatabase.app";
   var MODELS = ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash'];
-
-  // Capture #gate_key=... from URL hash once, save locally, and wipe hash cleanly
-  (function captureHashKey() {
-    try {
-      var h = window.location.hash || '';
-      var m = h.match(/gate_key=([^&]+)/);
-      if (m && m[1]) {
-        localStorage.setItem(KEY_STORAGE, decodeURIComponent(m[1]).trim());
-        history.replaceState(null, '', window.location.pathname + window.location.search);
-      }
-    } catch (e) {}
-  })();
 
   var state = {
     prompt: '',
@@ -5867,15 +5858,118 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     compiledPayload: '',
     selectedOpts: {},
     picking: false,
-    includeShot: false
+    includeShot: false,
+    keySource: HARDCODED_KEY ? 'hardcoded' : 'none',
+    fbSynced: false
   };
 
-  function getApiKey() {
+  function normalizeRtdbBase(url) {
+    if (!url) return '';
+    return String(url).trim().replace(/\/+$/, '');
+  }
+
+  function getFirebaseRtdbUrl() {
+    try {
+      if (window.firebase && typeof window.firebase.app === 'function') {
+        var opts = window.firebase.app().options || {};
+        if (opts.databaseURL) return normalizeRtdbBase(opts.databaseURL);
+        if (opts.projectId) return 'https://' + opts.projectId + '-default-rtdb.firebaseio.com';
+      }
+    } catch (e) {}
+    try {
+      if (window.firebaseConfig && window.firebaseConfig.databaseURL) {
+        return normalizeRtdbBase(window.firebaseConfig.databaseURL);
+      }
+      if (window.firebaseConfig && window.firebaseConfig.projectId) {
+        return 'https://' + window.firebaseConfig.projectId + '-default-rtdb.firebaseio.com';
+      }
+    } catch (e) {}
+    return normalizeRtdbBase(DETECTED_DB_URL);
+  }
+
+  function readLocalKey() {
     try { return (localStorage.getItem(KEY_STORAGE) || '').trim(); } catch (e) { return ''; }
   }
-  function setApiKey(k) {
+  function writeLocalKey(k) {
     try { localStorage.setItem(KEY_STORAGE, (k || '').trim()); } catch (e) {}
   }
+  function getApiKey() {
+    return readLocalKey() || HARDCODED_KEY || '';
+  }
+
+  async function pullKeyFromFirebase() {
+    // 1. SDK Realtime Database if available
+    try {
+      if (window.firebase && typeof window.firebase.database === 'function') {
+        var snap = await window.firebase.database().ref(FB_PATH).get();
+        var val = snap && typeof snap.val === 'function' ? snap.val() : null;
+        if (typeof val === 'string' && val.trim()) {
+          writeLocalKey(val.trim());
+          state.keySource = 'firebase-sdk';
+          state.fbSynced = true;
+          return val.trim();
+        }
+      }
+    } catch (e) {}
+
+    // 2. REST RTDB fallback
+    var base = getFirebaseRtdbUrl();
+    if (base) {
+      try {
+        var res = await fetch(base + '/' + FB_PATH + '.json', { cache: 'no-store' });
+        if (res.ok) {
+          var data = await res.json();
+          if (typeof data === 'string' && data.trim()) {
+            writeLocalKey(data.trim());
+            state.keySource = 'firebase-rest';
+            state.fbSynced = true;
+            return data.trim();
+          }
+        }
+      } catch (e) {}
+    }
+
+    // 3. Hardcoded seed -> push to Firebase if reachable
+    var seed = HARDCODED_KEY || readLocalKey();
+    if (seed) {
+      writeLocalKey(seed);
+      await saveKeyToFirebase(seed);
+    }
+    return seed;
+  }
+
+  async function saveKeyToFirebase(key) {
+    var clean = (key || '').trim();
+    if (!clean) return false;
+    writeLocalKey(clean);
+    var ok = false;
+
+    try {
+      if (window.firebase && typeof window.firebase.database === 'function') {
+        await window.firebase.database().ref(FB_PATH).set(clean);
+        ok = true;
+        state.keySource = 'firebase-sdk';
+      }
+    } catch (e) {}
+
+    var base = getFirebaseRtdbUrl();
+    if (!ok && base) {
+      try {
+        var res = await fetch(base + '/' + FB_PATH + '.json', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(clean)
+        });
+        if (res.ok) {
+          ok = true;
+          state.keySource = 'firebase-rest';
+        }
+      } catch (e) {}
+    }
+    state.fbSynced = ok;
+    return ok;
+  }
+
   function isBypass() {
     try { return localStorage.getItem(BYPASS_STORAGE) === '1'; } catch (e) { return false; }
   }
@@ -5883,12 +5977,18 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     try { localStorage.setItem(BYPASS_STORAGE, v ? '1' : '0'); } catch (e) {}
   }
 
+  function cleanRepoLabel(rawLabel) {
+    var s = String(rawLabel || 'unknown').trim();
+    s = s.replace(/\s*\(Drag to shortcut bar to pin\)\s*/gi, '').trim();
+    return s || 'unknown';
+  }
+
   function getActiveRepoInfo() {
     var repo = 'unknown';
     var file = 'index.html';
     try {
       var activeBtn = document.querySelector('#repoBar .repo-btn.active');
-      if (activeBtn) repo = (activeBtn.dataset && activeBtn.dataset.repo) || activeBtn.title || activeBtn.textContent.trim();
+      if (activeBtn) repo = (activeBtn.dataset && activeBtn.dataset.repo) || activeBtn.title || activeBtn.textContent;
       var fp = document.getElementById('ghFilePath');
       if (fp && fp.value && fp.value.trim()) file = fp.value.trim();
       if (window.__v5Ctx) {
@@ -5896,7 +5996,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         if (window.__v5Ctx.file) file = window.__v5Ctx.file;
       }
     } catch (e) {}
-    return { repo: repo, file: file };
+    return { repo: cleanRepoLabel(repo), file: file };
   }
 
   function getSourceCode() {
@@ -6001,39 +6101,45 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     };
   }
 
-  var overlay = document.createElement('div');
-  overlay.id = 'cmpGateOverlay';
-  overlay.innerHTML =
-    '<div id="cmpGateBox">' +
-      '<div id="cmpGateHead">' +
-        '<div id="cmpGateTitle"><span>CMP ONE-SHOT GATE</span><span id="cmpGateModelTag">gemini-4-helium</span></div>' +
-        '<div id="cmpGateHeadBtns">' +
-          '<button id="cgPickBtn" class="cg-btn" type="button" title="Click an element in preview to pin its DOM/CSS">Pick DOM</button>' +
-          '<button id="cgShotBtn" class="cg-btn" type="button" title="Attach preview screenshot to Gemini">Shot: OFF</button>' +
-          '<button id="cgKeyBtn" class="cg-btn" type="button">Key</button>' +
-          '<button id="cgBypassBtn" class="cg-btn" type="button" title="Switch between One-Shot Gate and raw V5 hop">Gate: ON</button>' +
-          '<button id="cgCloseBtn" class="cg-btn danger" type="button">X</button>' +
+  var overlay = document.getElementById('cmpGateOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'cmpGateOverlay';
+    overlay.innerHTML =
+      '<div id="cmpGateBox">' +
+        '<div id="cmpGateHead">' +
+          '<div id="cmpGateTitle"><span>CMP ONE-SHOT GATE</span><span id="cmpGateModelTag">gemini-4-helium</span></div>' +
+          '<div id="cmpGateHeadBtns">' +
+            '<button id="cgPickBtn" class="cg-btn" type="button">Pick DOM</button>' +
+            '<button id="cgShotBtn" class="cg-btn" type="button">Shot: OFF</button>' +
+            '<button id="cgKeyBtn" class="cg-btn" type="button">Key</button>' +
+            '<button id="cgBypassBtn" class="cg-btn" type="button">Gate: ON</button>' +
+            '<button id="cgCloseBtn" class="cg-btn danger" type="button">X</button>' +
+          '</div>' +
         '</div>' +
-      '</div>' +
-      '<div id="cmpGateKeyRow">' +
-        '<span style="font-size:11px;font-weight:700;">GEMINI KEY:</span>' +
-        '<input id="cmpGateKeyInput" type="password" placeholder="AIzaSy...">' +
-        '<button id="cgSaveKeyBtn" class="cg-btn ok" type="button">Save</button>' +
-      '</div>' +
-      '<div id="cmpGateMeta"></div>' +
-      '<div id="cmpGateBody"></div>' +
-      '<div id="cmpGateFoot">' +
-        '<input id="cmpGateReply" type="text" placeholder="Answer in Hindi/English or refine intent...">' +
-        '<button id="cgSendBtn" class="cg-btn warn" type="button">Confirm</button>' +
-        '<button id="cgCopyReadyBtn" class="cg-btn ok" type="button" disabled>Copy 1-Shot</button>' +
-      '</div>' +
-    '</div>';
-  document.body.appendChild(overlay);
+        '<div id="cmpGateKeyRow">' +
+          '<span style="font-size:11px;font-weight:700;">GEMINI KEY:</span>' +
+          '<input id="cmpGateKeyInput" type="password" placeholder="AIzaSy...">' +
+          '<button id="cgSaveKeyBtn" class="cg-btn ok" type="button">Save + FB</button>' +
+        '</div>' +
+        '<div id="cmpGateMeta"></div>' +
+        '<div id="cmpGateBody"></div>' +
+        '<div id="cmpGateFoot">' +
+          '<input id="cmpGateReply" type="text" placeholder="Answer in Hindi/English or refine intent...">' +
+          '<button id="cgSendBtn" class="cg-btn warn" type="button">Confirm</button>' +
+          '<button id="cgCopyReadyBtn" class="cg-btn ok" type="button" disabled>Copy 1-Shot</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+  }
 
-  var pickBanner = document.createElement('div');
-  pickBanner.id = 'cmpGatePickBanner';
-  pickBanner.innerHTML = '<span>PICK MODE: Click any element in preview</span><button id="cgCancelPickBtn" class="cg-btn danger" type="button">Cancel</button>';
-  document.body.appendChild(pickBanner);
+  var pickBanner = document.getElementById('cmpGatePickBanner');
+  if (!pickBanner) {
+    pickBanner = document.createElement('div');
+    pickBanner.id = 'cmpGatePickBanner';
+    pickBanner.innerHTML = '<span>PICK MODE: Click any element in preview</span><button id="cgCancelPickBtn" class="cg-btn danger" type="button">Cancel</button>';
+    document.body.appendChild(pickBanner);
+  }
 
   var elModelTag   = document.getElementById('cmpGateModelTag');
   var elMeta       = document.getElementById('cmpGateMeta');
@@ -6050,6 +6156,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   var btnSend      = document.getElementById('cgSendBtn');
   var btnCopyReady = document.getElementById('cgCopyReadyBtn');
   var btnCancelPick= document.getElementById('cgCancelPickBtn');
+
+  function esc(s) {
+    return String(s || '').replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
+  }
 
   function syncButtons() {
     var payloadBtn = document.getElementById('payloadBtn');
@@ -6082,12 +6192,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     elMeta.innerHTML =
       '<span>REPO: <b>' + esc(info.repo) + '</b></span>' +
       '<span>FILE: <b>' + esc(info.file) + ' (' + lines + 'L)</b></span>' +
-      '<span>PINNED DOM: <b>' + state.pinnedNodes.length + '</b></span>' +
+      '<span>KEY: <b>' + esc(state.keySource) + (state.fbSynced ? '/FB' : '') + '</b></span>' +
       '<span>STATUS: <b>' + esc(state.status) + (state.confidence ? ' (' + state.confidence + '%)' : '') + '</b></span>';
-  }
-
-  function esc(s) {
-    return String(s || '').replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
   }
 
   function copyPayloadText(text) {
@@ -6247,10 +6353,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
 
   async function callGeminiGate(userTurnText) {
-    var apiKey = getApiKey();
+    var apiKey = (await pullKeyFromFirebase()) || getApiKey();
     if (!apiKey) {
       elKeyRow.classList.add('open');
-      renderBody('Paste your Gemini API key above and click Save.');
+      renderBody('No Gemini API key found in Firebase or local config.');
       return;
     }
 
@@ -6460,10 +6566,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     elKeyInput.value = getApiKey();
     elKeyRow.classList.toggle('open');
   });
-  btnSaveKey.addEventListener('click', function () {
-    setApiKey(elKeyInput.value);
+  btnSaveKey.addEventListener('click', async function () {
+    var ok = await saveKeyToFirebase(elKeyInput.value);
     elKeyRow.classList.remove('open');
-    renderBody();
+    renderBody(ok ? null : 'Saved locally; Firebase RTDB write was skipped/rejected (check rules).');
   });
   btnBypass.addEventListener('click', function () {
     setBypass(!isBypass());
@@ -6548,6 +6654,11 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     }
     syncButtons();
   }
+
+  // Always pull from Firebase on load
+  pullKeyFromFirebase().then(function () {
+    updateMeta();
+  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', attachInterceptors);
