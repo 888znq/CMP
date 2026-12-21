@@ -5841,20 +5841,68 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
   var KEY_STORAGE    = 'aicompiler_gate_key';
   var BYPASS_STORAGE = 'aicompiler_gate_bypass';
+  var MODEL_STORAGE  = 'aicompiler_gate_fast_model';
   var FB_PATH        = 'cmp_config/gate_gemini_key';
   var HARDCODED_KEY  = "";
   var DETECTED_DB_URL= "https://system-data-bf026-default-rtdb.asia-southeast1.firebasedatabase.app";
-  var MODELS         = ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash', 'gemini-2.5-flash'];
 
-  var DEBOUNCE_MS    = 750;
-  var MIN_WARM_CHARS = 3;
-  var MAX_SRC_CHARS  = 360000;
-  var MAX_SLICE_LINES= 580;
-  var SLICE_PAD      = 6;
+  // Ordered fastest-first; each model gets its exact supported minimal/low thinking config
+  var MODEL_PROFILES = [
+    { id: 'gemini-3.5-flash-lite', thinking: { thinkingLevel: 'MINIMAL' } },
+    { id: 'gemini-helium',         thinking: { thinkingLevel: 'MINIMAL' } },
+    { id: 'gemini-3.6-flash',      thinking: { thinkingLevel: 'LOW' } },
+    { id: 'gemini-3.8-flash',      thinking: { thinkingLevel: 'LOW' } },
+    { id: 'gemini-4-hydrogen',     thinking: { thinkingLevel: 'LOW' } },
+    { id: 'gemini-3.5-flash',      thinking: { thinkingLevel: 'LOW' } },
+    { id: 'gemini-2.5-flash',      thinking: { thinkingBudget: 0 } }
+  ];
+
+  var DEBOUNCE_MS      = 450;
+  var MIN_WARM_CHARS   = 3;
+  var MAX_SRC_CHARS    = 360000;
+  var MAX_SLICE_LINES  = 580;
+  var SLICE_PAD        = 6;
+  var CACHE_REWARM_MS  = 270000; // 4.5 min (inside Gemini's 5-min implicit cache window)
+
+  var SYS_PROMPT = [
+    'You are an Ultra-Fast Silent Neural Prompt & Slice Compiler inside a live single-file web IDE (CMP).',
+    'Convert a raw human request (Hindi, Hinglish, English, or shorthand) into a concise, zero-ambiguity engineering specification AND pinpoint EVERY exact line range in the numbered source file needed to execute the change in ONE SHOT.',
+    'HARD RULES:',
+    '1. NEVER ask questions or stall. Resolve all implicit intent directly from the source code, live DOM, and runtime errors.',
+    '2. Keep neural_spec ultra-dense and crisp: exact DOM IDs, CSS selectors (flag overriding !important rules like SIGPILL if relevant), JS function/variable names, and exact behavior.',
+    '3. In target_ranges, list EVERY exact L-number range needed for editing and exact OLD context (HTML + CSS + JS + init hooks).',
+    '4. In search_anchors, list 2 to 6 exact unique substrings from the file that must exist in the slices.',
+    '5. In safety_invariants, list brief concrete guardrails (e.g. keep IDs/listeners, use var in re-executed blocks).',
+    '6. Output ONLY valid JSON matching the schema.'
+  ].join('\n');
+
+  var RESPONSE_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+      intent_summary: { type: 'STRING' },
+      neural_spec: { type: 'STRING' },
+      target_ranges: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            start: { type: 'INTEGER' },
+            end: { type: 'INTEGER' },
+            reason: { type: 'STRING' }
+          },
+          required: ['start', 'end']
+        }
+      },
+      search_anchors: { type: 'ARRAY', items: { type: 'STRING' } },
+      safety_invariants: { type: 'ARRAY', items: { type: 'STRING' } }
+    },
+    required: ['intent_summary', 'neural_spec', 'target_ranges']
+  };
 
   var ng = {
     key: HARDCODED_KEY,
     fbSynced: false,
+    pinnedModel: '',
     debounceTimer: 0,
     typingPending: false,
     abortCtrl: null,
@@ -5863,8 +5911,13 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     cache: null,
     lastError: '',
     passThroughOnce: false,
-    busyClick: false
+    busyClick: false,
+    // Local RAM numbered-source cache + remote KV hot-cache tracker
+    numCache: { sig: '', text: '', lines: [] },
+    warmState: { sig: '', model: '', at: 0, cachedTokens: 0, inflight: false }
   };
+
+  try { ng.pinnedModel = (localStorage.getItem(MODEL_STORAGE) || '').trim(); } catch (e) {}
 
   ['cmpGateOverlay', 'cmpGatePickBanner'].forEach(function (id) {
     var oldEl = document.getElementById(id);
@@ -5876,6 +5929,22 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   function writeLocalKey(k) { try { localStorage.setItem(KEY_STORAGE, String(k || '').trim()); } catch (e) {} }
   function isBypass() { try { return localStorage.getItem(BYPASS_STORAGE) === '1'; } catch (e) { return false; } }
   function setBypass(v) { try { localStorage.setItem(BYPASS_STORAGE, v ? '1' : '0'); } catch (e) {} }
+
+  function pinModel(modelId) {
+    if (!modelId || ng.pinnedModel === modelId) return;
+    ng.pinnedModel = modelId;
+    try { localStorage.setItem(MODEL_STORAGE, modelId); } catch (e) {}
+  }
+
+  function getOrderedProfiles() {
+    if (!ng.pinnedModel) return MODEL_PROFILES;
+    var first = null, rest = [];
+    for (var i = 0; i < MODEL_PROFILES.length; i++) {
+      if (MODEL_PROFILES[i].id === ng.pinnedModel) first = MODEL_PROFILES[i];
+      else rest.push(MODEL_PROFILES[i]);
+    }
+    return first ? [first].concat(rest) : MODEL_PROFILES;
+  }
 
   function fastHash(str) {
     var s = String(str || ''), h = 5381;
@@ -5894,7 +5963,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
 
   async function pullKeyFromFirebase() {
-    if (ng.fbSynced && (readLocalKey() || ng.key)) return readLocalKey() || ng.key;
+    var local = readLocalKey();
+    if (ng.fbSynced && (local || ng.key)) return local || ng.key;
     var base = getRtdbUrl();
     if (base) {
       try {
@@ -5910,7 +5980,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         }
       } catch (e) {}
     }
-    var fallback = readLocalKey() || HARDCODED_KEY || '';
+    var fallback = local || HARDCODED_KEY || '';
     if (fallback) {
       ng.key = fallback;
       writeLocalKey(fallback);
@@ -5957,10 +6027,34 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     return '';
   }
 
-  function buildCacheKey(promptText) {
+  function getSourceSig(src) {
     var info = getActiveRepoInfo();
-    var src  = getRawSource();
-    return info.repo + '|' + info.file + '|' + src.length + ':' + fastHash(src) + '|' + String(promptText || '').trim();
+    return info.repo + '|' + info.file + '|' + src.length + ':' + fastHash(src);
+  }
+
+  function getNumberedCached(src) {
+    var sig = getSourceSig(src);
+    if (ng.numCache.sig === sig && ng.numCache.text) return ng.numCache;
+    var info = getActiveRepoInfo();
+    var lines = src.replace(/\r\n/g, '\n').split('\n');
+    var body;
+    if (src.length <= MAX_SRC_CHARS) {
+      var out = new Array(lines.length);
+      for (var i = 0; i < lines.length; i++) out[i] = 'L' + (i + 1) + ': ' + lines[i];
+      body = out.join('\n');
+    } else {
+      body = src.slice(0, MAX_SRC_CHARS);
+    }
+    var staticPrefix =
+      'REPO: ' + info.repo + ' | FILE: ' + info.file + ' (' + lines.length + ' lines)\n\n' +
+      '=== NUMBERED SOURCE CODE (STATIC PREFIX) ===\n' + body;
+    ng.numCache = { sig: sig, text: staticPrefix, lines: lines };
+    return ng.numCache;
+  }
+
+  function buildCacheKey(promptText) {
+    var src = getRawSource();
+    return getSourceSig(src) + '|' + String(promptText || '').trim();
   }
 
   function setBtnState(mode, titleText) {
@@ -5971,6 +6065,13 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     if (titleText) btn.title = titleText;
   }
 
+  function isRepoHot() {
+    var src = getRawSource();
+    if (!src) return false;
+    var sig = getSourceSig(src);
+    return ng.warmState.sig === sig && (Date.now() - ng.warmState.at) < CACHE_REWARM_MS;
+  }
+
   function refreshBtnVisual() {
     if (isBypass()) {
       setBtnState('ng-off', 'Neural Gateway OFF (right-click ▲ to turn ON)');
@@ -5978,21 +6079,24 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     }
     var inp = document.getElementById('aiInstruction');
     var txt = inp ? (inp.value || '').trim() : '';
+    var hotTag = isRepoHot() ? (' 🔥 Hot-Cached (' + ng.warmState.model + ')') : '';
+
     if (!txt) {
-      setBtnState('', 'Idle (Red) — Type your prompt to warm up 1-Shot Neural Payload');
+      setBtnState('', '🔴 Idle' + hotTag + ' — Type your prompt to auto-compile 1-Shot Payload');
       return;
     }
     var k = buildCacheKey(txt);
     if (ng.cache && ng.cache.key === k) {
-      setBtnState('ng-ready', '🟢 READY (' + ng.cache.model + ', ' + ng.cache.slicesCount + ' slice(s)) — click ▲ to copy instantly');
+      var cHit = ng.cache.cachedTokens ? (' · ' + ng.cache.cachedTokens + ' tok cache hit') : '';
+      setBtnState('ng-ready', '🟢 READY (' + ng.cache.model + ', ' + ng.cache.ms + 'ms, ' + ng.cache.slicesCount + ' slice(s)' + cHit + ') — click ▲ to copy');
     } else if (ng.inflightPromise && ng.inflightKey === k) {
-      setBtnState(ng.busyClick ? 'ng-working' : 'ng-warming', '🟡 Compiling exact prompt + code slices…');
+      setBtnState(ng.busyClick ? 'ng-working' : 'ng-warming', '🟡 Compiling' + (ng.pinnedModel ? (' via ' + ng.pinnedModel) : '') + '…');
     } else if (ng.typingPending) {
-      setBtnState('ng-typing', '🟡 Typing — pause briefly to auto-compile 1-Shot Payload');
+      setBtnState('ng-typing', '🟡 Typing' + hotTag + ' — pause briefly to auto-compile');
     } else if (ng.lastError) {
       setBtnState('', '🔴 Compile error (' + ng.lastError + ') — click ▲ to retry or fallback to V5');
     } else {
-      setBtnState('', '🔴 Not compiled yet — click ▲ to compile & copy 1-Shot Payload');
+      setBtnState('', '🔴 Not compiled yet' + hotTag + ' — click ▲ to compile & copy');
     }
   }
 
@@ -6012,7 +6116,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       var els = doc.body.querySelectorAll('*');
       var rows = ['VIEWPORT: ' + (prev.clientWidth || 0) + 'x' + (prev.clientHeight || 0)];
       var count = 0;
-      for (var i = 0; i < els.length && count < 110; i++) {
+      for (var i = 0; i < els.length && count < 90; i++) {
         var el = els[i];
         var tag = el.tagName.toLowerCase();
         if (/^(script|style|svg|path|link|meta|noscript|br)$/.test(tag)) continue;
@@ -6024,11 +6128,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         var cls = (typeof el.className === 'string' && el.className.trim())
           ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
         var txt = (el.childNodes.length === 1 && el.childNodes[0].nodeType === 3)
-          ? el.textContent.trim().slice(0, 36) : '';
+          ? el.textContent.trim().slice(0, 32) : '';
         var bg = cs && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? (' bg=' + cs.backgroundColor) : '';
-        var col = cs ? (' col=' + cs.color) : '';
         rows.push('  ' + tag + id + cls + (txt ? ' "' + txt.replace(/"/g, "'") + '"' : '') +
-          ' (' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ')' + bg + col);
+          ' (' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ')' + bg);
         count++;
       }
       return rows.join('\n');
@@ -6046,17 +6149,112 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     } catch (e) { return ''; }
   }
 
-  function buildNumberedSource(src, promptText) {
-    var lines = src.replace(/\r\n/g, '\n').split('\n');
-    if (src.length <= MAX_SRC_CHARS) {
-      var out = new Array(lines.length);
-      for (var i = 0; i < lines.length; i++) out[i] = 'L' + (i + 1) + ': ' + lines[i];
-      return { text: out.join('\n'), lines: lines };
+  function buildRequestBody(profile, staticPrefix, dynamicSuffix, maxTokens) {
+    var genCfg = {
+      maxOutputTokens: maxTokens || 2048,
+      responseMimeType: 'application/json',
+      responseSchema: RESPONSE_SCHEMA
+    };
+    if (profile.thinking) genCfg.thinkingConfig = profile.thinking;
+    // CRITICAL FOR IMPLICIT CACHE: staticPrefix MUST be parts[0], dynamicSuffix MUST be parts[1]
+    return {
+      systemInstruction: { parts: [{ text: SYS_PROMPT }] },
+      contents: [{
+        role: 'user',
+        parts: [
+          { text: staticPrefix },
+          { text: dynamicSuffix }
+        ]
+      }],
+      generationConfig: genCfg
+    };
+  }
+
+  async function callFirstWorkingModel(apiKey, staticPrefix, dynamicSuffix, opts) {
+    opts = opts || {};
+    var profiles = getOrderedProfiles();
+    var lastErr = '';
+
+    for (var i = 0; i < profiles.length; i++) {
+      if (opts.signal && opts.signal.aborted) throw new Error('ABORTED');
+      var prof = profiles[i];
+      if (opts.onTry) opts.onTry(prof.id, i);
+
+      try {
+        var resp = await fetch(
+          'https://generativelanguage.googleapis.com/v1beta/models/' + prof.id + ':generateContent',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify(buildRequestBody(prof, staticPrefix, dynamicSuffix, opts.maxTokens)),
+            signal: opts.signal
+          }
+        );
+        if (!resp.ok) {
+          var errTxt = await resp.text();
+          lastErr = prof.id + ' HTTP ' + resp.status + ': ' + errTxt.slice(0, 120);
+          // On 403/401 auth/leaked key error, stop immediately instead of retrying every model
+          if (resp.status === 401 || resp.status === 403) break;
+          // If pinned model failed (404/429/400/5xx), clear pin and try next fast model
+          if (ng.pinnedModel === prof.id) ng.pinnedModel = '';
+          continue;
+        }
+        var data = await resp.json();
+        var cand = data && data.candidates && data.candidates[0];
+        var rawText = '';
+        if (cand && cand.content && Array.isArray(cand.content.parts)) {
+          for (var p = 0; p < cand.content.parts.length; p++) {
+            var part = cand.content.parts[p];
+            if (!part.thought && typeof part.text === 'string') rawText += part.text;
+          }
+        }
+        if (!rawText) {
+          lastErr = prof.id + ' empty output';
+          continue;
+        }
+        pinModel(prof.id);
+        var cachedToks = (data && data.usageMetadata && data.usageMetadata.cachedContentTokenCount) || 0;
+        return { model: prof.id, rawText: rawText, cachedTokens: cachedToks };
+      } catch (ex) {
+        if ((opts.signal && opts.signal.aborted) || (ex && ex.name === 'AbortError')) throw new Error('ABORTED');
+        lastErr = prof.id + ': ' + (ex && ex.message ? ex.message : ex);
+      }
     }
-    var symText = (window.__v5Ctx && window.__v5Ctx.buildPayload)
-      ? window.__v5Ctx.buildPayload(src, promptText, getActiveRepoInfo().repo, getActiveRepoInfo().file, [], '', false)
-      : src.slice(0, MAX_SRC_CHARS);
-    return { text: symText, lines: lines };
+    throw new Error(lastErr || 'All neural gateway models failed');
+  }
+
+  // Silently pre-warm the active repo's static prefix into Google's server-side KV cache
+  async function prewarmRepoCache(force) {
+    if (isBypass() || ng.warmState.inflight || ng.inflightPromise) return;
+    var src = getRawSource();
+    if (!src || src.length < 2500) return;
+    var sig = getSourceSig(src);
+    if (!force && ng.warmState.sig === sig && (Date.now() - ng.warmState.at) < CACHE_REWARM_MS) return;
+
+    var apiKey = await pullKeyFromFirebase();
+    if (!apiKey) return;
+
+    ng.warmState.inflight = true;
+    try {
+      var numbered = getNumberedCached(src);
+      var res = await callFirstWorkingModel(
+        apiKey,
+        numbered.text,
+        '\n=== CACHE PREWARM ===\nReply immediately with {"intent_summary":"warm","neural_spec":"ok","target_ranges":[]}.',
+        { maxTokens: 96 }
+      );
+      ng.warmState = {
+        sig: sig,
+        model: res.model,
+        at: Date.now(),
+        cachedTokens: res.cachedTokens || 0,
+        inflight: false
+      };
+      ng.lastError = '';
+      refreshBtnVisual();
+    } catch (e) {
+      ng.warmState.inflight = false;
+    }
   }
 
   function mergeAndVerifyRanges(lines, rawRanges, anchors) {
@@ -6163,7 +6361,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var EP= '===' + 'END_PULL' + '===';
 
     var sections = [
-      'PATCHING SESSION (SILENT NEURAL ONE-SHOT v7) — Repo: ' + info.repo + ' | File: ' + info.file + ' (' + lines.length + 'L)',
+      'PATCHING SESSION (SILENT NEURAL ONE-SHOT v8) — Repo: ' + info.repo + ' | File: ' + info.file + ' (' + lines.length + 'L)',
       'NEURAL COMPILER: ' + modelUsed + ' | ZERO-HOP MODE: All verified target slices are pre-attached below. Emit the final patch directly in ONE turn (do NOT emit ' + P + ' unless a critical line is genuinely absent).',
       '',
       '=== NEURAL ENGINEERING SPECIFICATION ===',
@@ -6185,10 +6383,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     ];
 
     var text = sections.filter(function (s) { return s !== ''; }).join('\n');
-    return {
-      payload: text + '\u200B\u200B\u200B',
-      slicesCount: sliceBlocks.length
-    };
+    return { payload: text + '\u200B\u200B\u200B', slicesCount: sliceBlocks.length };
   }
 
   async function compileNeuralPayload(promptText, opts) {
@@ -6208,130 +6403,55 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var run = (async function () {
       var t0 = Date.now();
       var apiKey = await pullKeyFromFirebase();
-      if (!apiKey) throw new Error('Missing Gemini API key');
+      if (!apiKey) throw new Error('Missing Gemini API key (Alt+Right-Click ▲ to set)');
 
       var src = getRawSource();
       if (!src) throw new Error('No source loaded');
-      var info = getActiveRepoInfo();
-      var numbered = buildNumberedSource(src, promptText);
+
+      var numbered = getNumberedCached(src);
       var domSnap  = collectDomSnapshot();
       var rtErrs   = collectRuntimeErrors();
 
-      var sysPrompt = [
-        'You are an Autonomous Silent Neural Prompt & Slice Compiler inside a live single-file web IDE (CMP).',
-        'Your sole job: convert a raw human request (Hindi, Hinglish, English, slang, or shorthand) into a zero-ambiguity, machine-optimal engineering specification AND pinpoint EVERY exact line range in the numbered source file needed to execute the change in ONE SHOT.',
-        'HARD RULES:',
-        '1. NEVER ask questions, NEVER express uncertainty, NEVER stall. Resolve all implicit intent directly using the full source code, live DOM layout, and runtime errors.',
-        '2. In neural_spec, write ultra-dense, crystal-clear technical instructions: exact DOM IDs, exact CSS selectors (explicitly calling out overriding !important rules like SIGPILL if relevant), exact JS function/variable names, exact behavior, and exact edge cases.',
-        '3. In target_ranges, list EVERY line range (using exact L-numbers from NUMBERED SOURCE) that must be edited OR read for exact context (HTML markup + overriding CSS + JS logic + init/storage hooks). Be thorough so the coding AI never needs a second round.',
-        '4. In search_anchors, list 2 to 8 exact unique tokens (IDs, CSS selectors, function names, or exact substrings from the file) that MUST be present in the extracted slices for local verification.',
-        '5. In safety_invariants, list brief concrete constraints to prevent regressions (e.g. preserve existing IDs/listeners, use var in re-executed blocks, keep single-file structure).',
-        '6. Output ONLY valid JSON matching the schema.'
-      ].join('\n');
-
-      var userBlock = [
-        'REPO: ' + info.repo + ' | FILE: ' + info.file + ' (' + numbered.lines.length + ' lines)',
+      // Dynamic context goes STRICTLY AFTER the static source prefix so Google's KV cache hits!
+      var dynamicSuffix = [
         rtErrs ? ('\n=== ACTIVE RUNTIME ERRORS ===\n' + rtErrs) : '',
         domSnap ? ('\n=== LIVE RENDERED DOM ===\n' + domSnap) : '',
-        '\n=== NUMBERED SOURCE CODE ===\n' + numbered.text,
         '\n=== RAW HUMAN REQUEST ===\n' + promptText
       ].join('\n');
 
-      var bodyObj = {
-        systemInstruction: { parts: [{ text: sysPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userBlock }] }],
-        generationConfig: {
-          temperature: 0.15,
-          maxOutputTokens: 4096,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: 'OBJECT',
-            properties: {
-              intent_summary: { type: 'STRING' },
-              neural_spec: { type: 'STRING' },
-              target_ranges: {
-                type: 'ARRAY',
-                items: {
-                  type: 'OBJECT',
-                  properties: {
-                    start: { type: 'INTEGER' },
-                    end: { type: 'INTEGER' },
-                    reason: { type: 'STRING' }
-                  },
-                  required: ['start', 'end']
-                }
-              },
-              search_anchors: {
-                type: 'ARRAY',
-                items: { type: 'STRING' }
-              },
-              safety_invariants: {
-                type: 'ARRAY',
-                items: { type: 'STRING' }
-              }
-            },
-            required: ['intent_summary', 'neural_spec', 'target_ranges']
+      var res = await callFirstWorkingModel(apiKey, numbered.text, dynamicSuffix, {
+        signal: ctrl.signal,
+        maxTokens: 2048,
+        onTry: function (modelId, idx) {
+          if (!opts.speculative && window.__patchLoop) {
+            window.__patchLoop.set(12 + idx * 3, '🧠 Compiling (' + modelId + ')…', { phase: 'map' });
           }
         }
+      });
+
+      var parsed = JSON.parse(res.rawText);
+      var built = assembleOneShotPayload(parsed, numbered.lines, promptText, res.model);
+      ng.warmState = {
+        sig: numbered.sig,
+        model: res.model,
+        at: Date.now(),
+        cachedTokens: res.cachedTokens || ng.warmState.cachedTokens,
+        inflight: false
       };
 
-      var lastErr = '';
-      for (var mIdx = 0; mIdx < MODELS.length; mIdx++) {
-        if (ctrl.signal.aborted) throw new Error('ABORTED');
-        var modelId = MODELS[mIdx];
-        if (!opts.speculative && window.__patchLoop) {
-          window.__patchLoop.set(12 + mIdx * 4, '🧠 Neural compiling (' + modelId + ')…', { phase: 'map' });
-        }
-        try {
-          var resp = await fetch(
-            'https://generativelanguage.googleapis.com/v1beta/models/' + modelId + ':generateContent',
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-              body: JSON.stringify(bodyObj),
-              signal: ctrl.signal
-            }
-          );
-          if (!resp.ok) {
-            var errTxt = await resp.text();
-            lastErr = modelId + ' HTTP ' + resp.status + ': ' + errTxt.slice(0, 120);
-            if (resp.status === 404 || resp.status === 429 || resp.status >= 500) continue;
-            break;
-          }
-          var data = await resp.json();
-          var cand = data && data.candidates && data.candidates[0];
-          var rawText = '';
-          if (cand && cand.content && Array.isArray(cand.content.parts)) {
-            for (var p = 0; p < cand.content.parts.length; p++) {
-              var part = cand.content.parts[p];
-              if (!part.thought && typeof part.text === 'string') rawText += part.text;
-            }
-          }
-          if (!rawText) {
-            lastErr = modelId + ' empty output';
-            continue;
-          }
-          var parsed = JSON.parse(rawText);
-          var built = assembleOneShotPayload(parsed, numbered.lines, promptText, modelId);
-          var result = {
-            key: cacheKey,
-            prompt: promptText,
-            payload: built.payload,
-            slicesCount: built.slicesCount,
-            summary: String(parsed.intent_summary || '1-Shot Neural Payload ready'),
-            model: modelId,
-            ms: Date.now() - t0
-          };
-          ng.cache = result;
-          ng.lastError = '';
-          return result;
-        } catch (ex) {
-          if (ctrl.signal.aborted || (ex && ex.name === 'AbortError')) throw new Error('ABORTED');
-          lastErr = modelId + ': ' + (ex && ex.message ? ex.message : ex);
-        }
-      }
-      ng.lastError = lastErr || 'All models failed';
-      throw new Error(ng.lastError);
+      var result = {
+        key: cacheKey,
+        prompt: promptText,
+        payload: built.payload,
+        slicesCount: built.slicesCount,
+        summary: String(parsed.intent_summary || '1-Shot Neural Payload ready'),
+        model: res.model,
+        cachedTokens: res.cachedTokens || 0,
+        ms: Date.now() - t0
+      };
+      ng.cache = result;
+      ng.lastError = '';
+      return result;
     })();
 
     ng.inflightPromise = run;
@@ -6339,6 +6459,9 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
     try {
       return await run;
+    } catch (err) {
+      if (err && err.message !== 'ABORTED') ng.lastError = err.message || String(err);
+      throw err;
     } finally {
       if (ng.inflightPromise === run) {
         ng.inflightPromise = null;
@@ -6375,14 +6498,15 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     setTimeout(function () { try { window.isInternalCopy = false; } catch (e) {} }, 1500);
     if (typeof window.__apMarkSeen === 'function') window.__apMarkSeen(payload);
     if (window.__patchLoop) {
-      window.__patchLoop.start(30, '⚡ 1-Shot Neural Payload ' + (sent ? 'sent' : 'copied') + ' (' + result.slicesCount + ' slice' + (result.slicesCount === 1 ? '' : 's') + ') — awaiting patch…', { phase: 'code' });
+      window.__patchLoop.start(30, '⚡ 1-Shot Ready (' + result.ms + 'ms, ' + result.slicesCount + ' slice' + (result.slicesCount === 1 ? '' : 's') + ') — awaiting patch…', { phase: 'code' });
     }
     if (typeof window._autoArm === 'function') window._autoArm(rawPrompt);
 
     var stLeft = document.getElementById('statusLeft');
-    if (stLeft) stLeft.textContent = '⚡ 1-Shot Neural (' + result.model + ') — ' + result.summary;
+    if (stLeft) stLeft.textContent = '⚡ 1-Shot (' + result.model + ', ' + result.ms + 'ms) — ' + result.summary;
     if (typeof window.toast === 'function') {
-      window.toast('⚡ 1-SHOT READY (' + result.slicesCount + ' slice' + (result.slicesCount === 1 ? '' : 's') + ') — ' + result.summary, 2800);
+      var hitTxt = result.cachedTokens ? (' 🔥' + Math.round(result.cachedTokens / 1000) + 'k cached') : '';
+      window.toast('⚡ 1-SHOT (' + result.ms + 'ms' + hitTxt + ') — ' + result.summary, 2600);
     }
   }
 
@@ -6422,7 +6546,6 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       return;
     }
 
-    // Turn YELLOW immediately while typing
     ng.typingPending = true;
     ng.lastError = '';
     refreshBtnVisual();
@@ -6478,6 +6601,23 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     }
   }
 
+  // Lightweight watcher: detects repo loads & post-patch source edits and auto-warms Google's KV cache
+  var lastSeenSrcLen = 0;
+  var lastSeenSrcHead = '';
+  setInterval(function () {
+    if (isBypass() || document.hidden) return;
+    var src = getRawSource();
+    if (!src || src.length < 2500) return;
+    var head = src.slice(0, 64) + '|' + src.slice(-64);
+    var changed = (src.length !== lastSeenSrcLen || head !== lastSeenSrcHead);
+    var stale = !isRepoHot();
+    if (changed || stale) {
+      lastSeenSrcLen = src.length;
+      lastSeenSrcHead = head;
+      prewarmRepoCache(false);
+    }
+  }, 2000);
+
   function attachSilentGateway() {
     var payloadBtn = document.getElementById('payloadBtn');
     var aiInput    = document.getElementById('aiInstruction');
@@ -6495,6 +6635,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
           var nextKey = window.prompt('Update Gemini API Key (saved locally + Firebase):', readLocalKey() || ng.key || '');
           if (nextKey && nextKey.trim()) {
             var ok = await saveKeyToFirebase(nextKey.trim());
+            ng.lastError = '';
+            prewarmRepoCache(true);
             if (typeof window.toast === 'function') window.toast(ok ? '🔑 Gemini key saved + synced to Firebase' : '🔑 Gemini key saved locally', 3000);
           }
           return;
@@ -6504,7 +6646,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         ng.typingPending = false;
         refreshBtnVisual();
         if (typeof window.toast === 'function') {
-          window.toast(nextBypass ? '⚡ Silent Neural Gateway OFF (Native V5 mode)' : '🧠 Silent Neural Gateway ON (Auto 1-Shot)', 2600);
+          window.toast(nextBypass ? '⚡ Silent Neural Gateway OFF (Native V5 mode)' : '🧠 Silent Neural Gateway ON (Hot-Cached 1-Shot)', 2600);
         }
       });
     }
@@ -6517,8 +6659,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     if (repoBar && !repoBar.__ngHooked) {
       repoBar.__ngHooked = true;
       repoBar.addEventListener('click', function () {
-        setTimeout(scheduleSpeculativeWarmup, 600);
-        setTimeout(refreshBtnVisual, 1600);
+        setTimeout(function () { prewarmRepoCache(false); }, 900);
+        setTimeout(scheduleSpeculativeWarmup, 1200);
       });
     }
 
@@ -6530,15 +6672,29 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       return {
         enabled: !isBypass(),
         fbSynced: ng.fbSynced,
-        typingPending: ng.typingPending,
+        pinnedModel: ng.pinnedModel,
+        repoHotCached: isRepoHot(),
+        warmCache: ng.warmState,
         lastError: ng.lastError,
-        cached: ng.cache ? { model: ng.cache.model, slices: ng.cache.slicesCount, ms: ng.cache.ms, summary: ng.cache.summary } : null
+        cached: ng.cache ? {
+          model: ng.cache.model,
+          ms: ng.cache.ms,
+          cachedTokens: ng.cache.cachedTokens,
+          slices: ng.cache.slicesCount,
+          summary: ng.cache.summary
+        } : null
       };
     },
+    prewarmNow: function () { return prewarmRepoCache(true); },
+    resetModelPin: function () { ng.pinnedModel = ''; try { localStorage.removeItem(MODEL_STORAGE); } catch (e) {} },
     clearCache: function () { ng.cache = null; ng.lastError = ''; refreshBtnVisual(); }
   };
 
-  pullKeyFromFirebase().then(refreshBtnVisual);
+  pullKeyFromFirebase().then(function () {
+    refreshBtnVisual();
+    setTimeout(function () { prewarmRepoCache(false); }, 1200);
+  });
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', attachSilentGateway);
   } else {
