@@ -878,6 +878,342 @@ html.in-pv #patchLoopWrap { display: none !important; }
 @keyframes plPulse { from { opacity: .68; } to { opacity: 1; } }
 </style>
 
+<!-- CMP_STAGE_STYLE_START -->
+<style id="cmp-stage-style">
+/* ── Adaptive Multi-File Stage (Hidden on single-html repos) ── */
+#mfStage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: calc(100dvh - 42px);
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  background: #000432;
+  color: #e2e8f0;
+  font-family: 'JetBrains Mono', monospace;
+  pointer-events: none;
+}
+body.mf-active #mfStage { display: flex; }
+
+#mfTopBar {
+  height: 32px;
+  flex: 0 0 32px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  background: #070b2b;
+  border-bottom: 1px solid rgba(168, 85, 247, 0.35);
+  pointer-events: auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#mfTopBar::-webkit-scrollbar { display: none; }
+
+.mf-badge {
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  flex-shrink: 0;
+  text-transform: uppercase;
+}
+.mf-badge.apk    { background: #1dd1a1; color: #000432; }
+.mf-badge.render { background: #a855f7; color: #ffffff; }
+.mf-badge.multi  { background: #38bdf8; color: #000432; }
+
+.mf-repo-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mf-sha-tag {
+  font-size: 9px;
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+.mf-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+.mf-tab {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+  padding: 3px 9px;
+  border-radius: 5px;
+  font: 700 10px/1 'JetBrains Mono', monospace;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.12s;
+}
+.mf-tab:hover { background: rgba(168, 85, 247, 0.25); color: #ffffff; border-color: #a855f7; }
+.mf-tab.active { background: #a855f7; color: #ffffff; border-color: #d8b4fe; }
+.mf-dirty-pill {
+  display: none;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #ffd600;
+  color: #000432;
+  font-size: 9px;
+  font-weight: 800;
+}
+.mf-dirty-pill.show { display: inline-block; }
+
+.mf-spacer { flex: 1 1 auto; }
+.mf-act-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #e2e8f0;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font: 700 10px/1 'JetBrains Mono', monospace;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mf-act-btn:hover { background: #38bdf8; color: #000432; border-color: #38bdf8; }
+
+#mfBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  position: relative;
+  pointer-events: auto;
+  background: #000432;
+}
+body.mf-active.mf-mode-live #mfBody { display: none; }
+body.mf-active.mf-mode-live #preview {
+  top: 32px !important;
+  height: calc(100dvh - 74px) !important;
+}
+
+/* ── Files Split Pane ── */
+#mfFilesPane {
+  display: none;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+#mfFilesPane.show { display: flex; }
+
+#mfTreeCol {
+  width: 270px;
+  min-width: 190px;
+  max-width: 42vw;
+  background: #050826;
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#mfTreeSearch {
+  margin: 7px 8px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  background: #0b1038;
+  color: #ffffff;
+  font: 11px 'JetBrains Mono', monospace;
+  outline: none;
+}
+#mfTreeList {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 0 6px 10px;
+}
+.mf-grp-hd {
+  padding: 7px 6px 3px;
+  font-size: 9px;
+  font-weight: 800;
+  color: #c084fc;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.mf-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  font-size: 10px;
+  color: #cbd5e1;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mf-file-row:hover { background: rgba(168, 85, 247, 0.18); color: #ffffff; }
+.mf-file-row.active { background: rgba(168, 85, 247, 0.36); color: #ffffff; font-weight: 700; }
+.mf-file-row.dirty { color: #ffd600; }
+.mf-file-row .mf-fmeta { font-size: 9px; color: #64748b; flex-shrink: 0; }
+.mf-file-row.dirty .mf-fmeta { color: #ffd600; }
+
+#mfEditorCol {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#mfEditorHead {
+  height: 28px;
+  flex: 0 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  background: #080d33;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 10px;
+  color: #d8b4fe;
+}
+#mfEditorArea {
+  flex: 1 1 auto;
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  background: #000432;
+  color: #f8fafc;
+  font: 12px/1.55 'JetBrains Mono', monospace;
+  padding: 12px 16px;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+}
+
+/* ── Diffs Pane ── */
+#mfDiffsPane {
+  display: none;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  padding: 14px 18px;
+  flex-direction: column;
+  gap: 12px;
+}
+#mfDiffsPane.show { display: flex; }
+.mf-diff-card {
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #050826;
+}
+.mf-diff-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: #0b1038;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+}
+.mf-diff-body {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-x: auto;
+  white-space: pre;
+}
+.mf-diff-add { color: #4ade80; background: rgba(34, 197, 94, 0.12); display: block; }
+.mf-diff-del { color: #fb7185; background: rgba(244, 63, 94, 0.12); display: block; }
+.mf-diff-ctx { color: #94a3b8; display: block; }
+
+/* ── CI / Build Pane (Ready for Patch 5 live trackers) ── */
+#mfCiPane {
+  display: none;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  padding: 18px 22px;
+  flex-direction: column;
+  gap: 12px;
+}
+#mfCiPane.show { display: flex; }
+.mf-ci-card {
+  background: #050826;
+  border: 1px solid rgba(168, 85, 247, 0.38);
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.mf-ci-card h4 { color: #d8b4fe; margin-bottom: 6px; font-size: 12px; }
+.mf-ci-card a { color: #38bdf8; }
+
+/* ── Multi-File Lightshot Overlay (for Render Live & APK Web UI) ── */
+#mfLsOverlay {
+  position: fixed;
+  z-index: 99982;
+  display: none;
+  cursor: crosshair;
+  background: rgba(0, 4, 50, 0.42);
+  user-select: none;
+  touch-action: none;
+  font-family: 'JetBrains Mono', monospace;
+}
+#mfLsOverlay.open { display: block; }
+#mfLsBox {
+  position: absolute;
+  display: none;
+  border: 2px dashed #00f58a;
+  background: rgba(0, 245, 138, 0.08);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+#mfLsBar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(7, 11, 43, 0.96);
+  border: 1px solid #a855f7;
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: #ffffff;
+  font-size: 10px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65);
+}
+#mfLsNote {
+  width: 200px;
+  background: #0b1038;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+  border-radius: 5px;
+  padding: 4px 7px;
+  font: 10px 'JetBrains Mono', monospace;
+  outline: none;
+}
+.mf-ls-btn {
+  background: #a855f7;
+  border: none;
+  color: #ffffff;
+  border-radius: 5px;
+  padding: 5px 10px;
+  font: 700 10px/1 'JetBrains Mono', monospace;
+  cursor: pointer;
+}
+.mf-ls-btn.go { background: #00f58a; color: #000432; }
+.mf-ls-btn.cancel { background: rgba(255, 46, 91, 0.25); color: #ff6b8b; border: 1px solid #ff2e5b; }
+</style>
+<!-- CMP_STAGE_STYLE_END -->
+
 <!-- CMP_GATE_STYLE_START -->
 <style id="cmp-gate-style">
 /* ── Traffic-Light Payload Button ── */
@@ -10944,5 +11280,851 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 })();
 </script>
 <!-- CMP_GATE_SCRIPT_END -->
+
+<!-- CMP_STAGE_START -->
+<script id="cmp-stage-core">
+(function () {
+  'use strict';
+
+  var PREVIEW_URLS_KEY = 'aicompiler_preview_urls_v1';
+  var state = {
+    mode: 'files', // 'live' | 'files' | 'diffs' | 'ci'
+    filter: '',
+    visual: {
+      active: false,
+      rect: null,
+      note: '',
+      elements: [],
+      matchedFiles: [],
+      report: ''
+    },
+    pendingInspect: null
+  };
+
+  function loadPreviewUrls() {
+    try { return JSON.parse(localStorage.getItem(PREVIEW_URLS_KEY) || '{}') || {}; }
+    catch (e) { return {}; }
+  }
+
+  function savePreviewUrl(repo, url) {
+    if (!repo) return;
+    var map = loadPreviewUrls();
+    var clean = String(url || '').trim();
+    if (clean) map[repo] = clean;
+    else delete map[repo];
+    try { localStorage.setItem(PREVIEW_URLS_KEY, JSON.stringify(map)); } catch (e) {}
+    if (Array.isArray(window.ghRepos)) {
+      var hit = window.ghRepos.find(function (r) { return r.name === repo; });
+      if (hit) {
+        hit.previewUrl = clean;
+        if (typeof window.ghSaveConfig === 'function') window.ghSaveConfig();
+      }
+    }
+  }
+
+  function getPreviewUrl(repo) {
+    if (!repo) return '';
+    var map = loadPreviewUrls();
+    if (map[repo]) return map[repo];
+    if (Array.isArray(window.ghRepos)) {
+      var hit = window.ghRepos.find(function (r) { return r.name === repo; });
+      if (hit && hit.previewUrl) return hit.previewUrl;
+    }
+    return '';
+  }
+
+  function classifyFileGroup(path, adapter) {
+    var p = String(path || '').replace(/\\/g, '/');
+    if (adapter === 'android-apk') {
+      if (p.indexOf('/fastvoice/') >= 0) return 'Kotlin · fastvoice';
+      if (p.indexOf('/projectq/') >= 0) return 'Kotlin · projectq';
+      if (p.indexOf('/assets/ui/') >= 0) return 'Assets · Web UI';
+      if (p.indexOf('/assets/') >= 0) return 'Assets · Other';
+      if (/\.kt$/i.test(p) || /\.java$/i.test(p)) return 'Kotlin · App Core';
+      if (p.indexOf('/res/') >= 0 || /AndroidManifest\.xml$/i.test(p)) return 'Android Resources';
+      if (p.indexOf('.github/') === 0 || /gradle/i.test(p)) return 'Gradle & CI';
+      return 'Docs & Root';
+    }
+    if (adapter === 'node-render') {
+      if (p.indexOf('public/css/') === 0) return 'Frontend · CSS';
+      if (p.indexOf('public/js/') === 0) return 'Frontend · JS';
+      if (p.indexOf('public/') === 0) return 'Frontend · HTML';
+      if (p.indexOf('src/') === 0) return 'Backend · src/';
+      if (p.indexOf('data/') === 0 || p.indexOf('.devpatch/') === 0) return 'Data & Config';
+      return 'Backend · Root';
+    }
+    var seg = p.indexOf('/') >= 0 ? p.split('/')[0] : 'Root';
+    return seg;
+  }
+
+  function groupFiles(paths, adapter) {
+    var groups = Object.create(null);
+    paths.forEach(function (p) {
+      var g = classifyFileGroup(p, adapter);
+      (groups[g] = groups[g] || []).push(p);
+    });
+    return groups;
+  }
+
+  function buildUnifiedDiffLines(origText, curText, maxLines) {
+    var cap = maxLines || 220;
+    var A = String(origText || '').replace(/\r\n/g, '\n').split('\n');
+    var B = String(curText || '').replace(/\r\n/g, '\n').split('\n');
+    if (origText === curText) return [];
+
+    // Fast common prefix/suffix trim + line diff window
+    var start = 0;
+    while (start < A.length && start < B.length && A[start] === B[start]) start++;
+    var endA = A.length - 1;
+    var endB = B.length - 1;
+    while (endA >= start && endB >= start && A[endA] === B[endB]) { endA--; endB--; }
+
+    var out = [];
+    var ctxBefore = Math.max(0, start - 2);
+    for (var c1 = ctxBefore; c1 < start; c1++) out.push({ kind: 'ctx', text: '  L' + (c1 + 1) + '  ' + A[c1] });
+
+    for (var i = start; i <= endA && out.length < cap; i++) {
+      out.push({ kind: 'del', text: '- L' + (i + 1) + '  ' + A[i] });
+    }
+    for (var j = start; j <= endB && out.length < cap; j++) {
+      out.push({ kind: 'add', text: '+ L' + (j + 1) + '  ' + B[j] });
+    }
+
+    var ctxAfter = Math.min(B.length - 1, endB + 2);
+    for (var c2 = endB + 1; c2 <= ctxAfter && out.length < cap; c2++) {
+      out.push({ kind: 'ctx', text: '  L' + (c2 + 1) + '  ' + B[c2] });
+    }
+    if (out.length >= cap) out.push({ kind: 'ctx', text: '  ... (diff truncated for preview)' });
+    return out;
+  }
+
+  // Bundles app/src/main/assets/ui/index.html (or public/index.html) in-memory from VFS for offline/APK Web UI preview
+  function bundleEmbeddedWebUi(vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    if (!vfs || !vfs.files) return '';
+    var baseDir = '';
+    var entryPath = '';
+    if (vfs.files['app/src/main/assets/ui/index.html'] && !vfs.files['app/src/main/assets/ui/index.html'].deleted) {
+      baseDir = 'app/src/main/assets/ui/';
+      entryPath = baseDir + 'index.html';
+    } else if (vfs.files['public/index.html'] && !vfs.files['public/index.html'].deleted) {
+      baseDir = 'public/';
+      entryPath = baseDir + 'index.html';
+    } else {
+      return '';
+    }
+
+    var html = vfs.files[entryPath].content;
+
+    function resolveRel(href) {
+      var clean = String(href || '').split('?')[0].split('#')[0].replace(/^\.\//, '').replace(/^\/+/, '');
+      if (!clean || /^https?:|^data:|^\/\//i.test(clean)) return '';
+      if (vfs.files[baseDir + clean] && !vfs.files[baseDir + clean].deleted) return baseDir + clean;
+      if (vfs.files[clean] && !vfs.files[clean].deleted) return clean;
+      return '';
+    }
+
+    // Inline local stylesheets
+    html = html.replace(/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*>/gi, function (m, href) {
+      var rp = resolveRel(href);
+      if (!rp) return m;
+      return '<sty' + 'le data-vfs="' + rp + '">\n' + vfs.files[rp].content + '\n</sty' + 'le>';
+    });
+    html = html.replace(/<link\b[^>]*href=["']([^"']+)["'][^>]*rel=["']stylesheet["'][^>]*>/gi, function (m, href) {
+      var rp = resolveRel(href);
+      if (!rp) return m;
+      return '<sty' + 'le data-vfs="' + rp + '">\n' + vfs.files[rp].content + '\n</sty' + 'le>';
+    });
+
+    // Inline local scripts
+    var scriptTagRe = new RegExp('<scr' + 'ipt\\b([^>]*)src=["\']([^"\']+)["\']([^>]*)>\\s*<\\/scr' + 'ipt>', 'gi');
+    html = html.replace(scriptTagRe, function (m, pre, src, post) {
+      var rp = resolveRel(src);
+      if (!rp) return m;
+      var safeCode = vfs.files[rp].content.replace(new RegExp('<\\/scr' + 'ipt>', 'gi'), '<\\/scr' + 'ipt>');
+      return '<scr' + 'ipt' + pre + ' data-vfs="' + rp + '"' + post + '>\n' + safeCode + '\n</scr' + 'ipt>';
+    });
+    return html;
+  }
+
+  // Maps Lightshot DOM hits (from same-origin preview or cross-origin Render bridge) to exact frontend files in VFS
+  function mapVisualElementsToVfs(elements, note, rect, vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    if (!vfs || !vfs.files) return { matchedFiles: [], report: '' };
+    var paths = (vfs.getFilePaths ? vfs.getFilePaths() : Object.keys(vfs.files)).filter(function (p) {
+      return /\.(?:html?|css|js|mjs|ts|jsx|tsx|kt|xml)$/i.test(p);
+    });
+
+    var tokens = [];
+    (elements || []).forEach(function (el) {
+      if (el.id) tokens.push(el.id);
+      if (Array.isArray(el.classes)) {
+        el.classes.slice(0, 3).forEach(function (c) { if (c && c.length >= 4) tokens.push(c); });
+      }
+      if (el.text && el.text.length >= 4) tokens.push(el.text.slice(0, 30));
+    });
+    tokens = tokens.filter(function (t, i, a) { return a.indexOf(t) === i; }).slice(0, 12);
+
+    var fileHits = Object.create(null);
+    paths.forEach(function (p) {
+      var content = vfs.files[p].content;
+      var matched = [];
+      tokens.forEach(function (tok) {
+        if (content.indexOf(tok) >= 0) matched.push(tok);
+      });
+      if (matched.length) fileHits[p] = matched;
+    });
+
+    var matchedFiles = Object.keys(fileHits).sort(function (a, b) { return fileHits[b].length - fileHits[a].length; }).slice(0, 6);
+    var lines = ['=== VISUAL UI TARGET (MULTI-FILE LIGHTSHOT) ==='];
+    if (rect) lines.push('MARKED REGION: (' + Math.round(rect.x) + ',' + Math.round(rect.y) + ' ' + Math.round(rect.w) + 'x' + Math.round(rect.h) + ' px)');
+    if (note) lines.push('USER VISUAL NOTE: "' + note + '"');
+    if (elements && elements.length) {
+      lines.push('TARGETED DOM ELEMENTS:');
+      elements.slice(0, 10).forEach(function (el, idx) {
+        lines.push('  ' + (idx + 1) + '. ' + (el.selector || el.tag || 'el') +
+          (el.text ? (' "' + el.text + '"') : '') +
+          (el.styles ? (' [' + el.styles + ']') : ''));
+      });
+    }
+    if (matchedFiles.length) {
+      lines.push('MATCHED REPO FILES: ' + matchedFiles.map(function (fp) { return fp + ' (' + fileHits[fp].join(', ') + ')'; }).join(' | '));
+    }
+    return { matchedFiles: matchedFiles, report: lines.join('\n') };
+  }
+
+  function getRenderBridgeSnippet() {
+    return [
+      '// Drop into DRVBOT/public/js/cmp-bridge.js and include via <scr' + 'ipt src="/js/cmp-bridge.js"></scr' + 'ipt>',
+      '(function(){',
+      '  window.addEventListener("message", function(ev){',
+      '    var d = ev.data; if (!d || !d.cmpInspect) return;',
+      '    var b = d.cmpInspect, out = [], all = document.body ? document.body.querySelectorAll("*") : [];',
+      '    for (var i = 0; i < all.length && out.length < 12; i++) {',
+      '      var el = all[i]; if (/^(SCRIPT|STYLE|LINK|META|BR|SVG|PATH)$/.test(el.tagName)) continue;',
+      '      var r = el.getBoundingClientRect(); if (r.width < 3 || r.height < 3) continue;',
+      '      var ix = Math.min(b.x + b.w, r.right) - Math.max(b.x, r.left);',
+      '      var iy = Math.min(b.y + b.h, r.bottom) - Math.max(b.y, r.top);',
+      '      if (ix <= 0 || iy <= 0 || (ix * iy) / (r.width * r.height) < 0.4) continue;',
+      '      var cls = (typeof el.className === "string" ? el.className.trim().split(/\\s+/).filter(Boolean) : []);',
+      '      var cs = getComputedStyle(el);',
+      '      out.push({ selector: el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (cls.length ? "." + cls.slice(0,2).join(".") : ""), id: el.id || "", classes: cls, text: (el.innerText || "").trim().slice(0, 40), styles: "bg:" + cs.backgroundColor + "; col:" + cs.color + "; font:" + cs.fontSize });',
+      '    }',
+      '    ev.source.postMessage({ cmpInspectResult: { reqId: b.reqId, elements: out } }, "*");',
+      '  });',
+      '})();'
+    ].join('\n');
+  }
+
+  // Expose visual report hook consumed automatically by Patch 3's cmp-multigate-core
+  window.__mgVisualReport = function () {
+    return (state.visual && state.visual.active) ? state.visual.report : '';
+  };
+
+  function escHtml(s) {
+    return String(s || '').replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  // ── DOM Builder (runs in browser only; skipped cleanly in Node test env) ──
+  var dom = null;
+
+  function ensureStageDom() {
+    if (dom || typeof document === 'undefined' || !document.body) return dom;
+    var old = document.getElementById('mfStage');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var oldLs = document.getElementById('mfLsOverlay');
+    if (oldLs && oldLs.parentNode) oldLs.parentNode.removeChild(oldLs);
+
+    var stage = document.createElement('div');
+    stage.id = 'mfStage';
+    stage.innerHTML =
+      '<div id="mfTopBar">' +
+        '<span class="mf-badge multi" id="mfBadge">MULTI</span>' +
+        '<span class="mf-repo-label" id="mfRepoLabel"></span>' +
+        '<span class="mf-sha-tag" id="mfShaTag"></span>' +
+        '<div class="mf-tabs">' +
+          '<button type="button" class="mf-tab" data-mode="live" id="mfTabLive">🌐 Live</button>' +
+          '<button type="button" class="mf-tab active" data-mode="files" id="mfTabFiles">📂 Files</button>' +
+          '<button type="button" class="mf-tab" data-mode="diffs" id="mfTabDiffs">± Diffs<span class="mf-dirty-pill" id="mfDirtyPill">0</span></button>' +
+          '<button type="button" class="mf-tab" data-mode="ci" id="mfTabCi">⚙️ CI / Build</button>' +
+        '</div>' +
+        '<div class="mf-spacer"></div>' +
+        '<button type="button" class="mf-act-btn" id="mfSetUrlBtn" title="Set Live Render / Local Preview URL for this repo">🔗 Live URL</button>' +
+        '<button type="button" class="mf-act-btn" id="mfCopyBridgeBtn" title="Copy 15-line cross-origin Lightshot bridge script for Render frontend">🍃 Bridge</button>' +
+        '<button type="button" class="mf-act-btn" id="mfReloadLiveBtn" title="Reload Live Preview">↻</button>' +
+      '</div>' +
+      '<div id="mfBody">' +
+        '<div id="mfFilesPane" class="show">' +
+          '<div id="mfTreeCol">' +
+            '<input type="text" id="mfTreeSearch" placeholder="Filter files (e.g. Router, routes, css)…" autocomplete="off">' +
+            '<div id="mfTreeList"></div>' +
+          '</div>' +
+          '<div id="mfEditorCol">' +
+            '<div id="mfEditorHead"><span id="mfEdPath">No file selected</span><span id="mfEdMeta"></span></div>' +
+            '<textarea id="mfEditorArea" spellcheck="false"></textarea>' +
+          '</div>' +
+        '</div>' +
+        '<div id="mfDiffsPane"></div>' +
+        '<div id="mfCiPane"></div>' +
+      '</div>';
+    document.body.appendChild(stage);
+
+    var lsOv = document.createElement('div');
+    lsOv.id = 'mfLsOverlay';
+    lsOv.innerHTML =
+      '<div id="mfLsBox"></div>' +
+      '<div id="mfLsBar">' +
+        '<span>🍃 Drag box on Live UI</span>' +
+        '<input id="mfLsNote" type="text" placeholder="Optional visual note…">' +
+        '<button type="button" class="mf-ls-btn go" id="mfLsLock">✓ Inject</button>' +
+        '<button type="button" class="mf-ls-btn cancel" id="mfLsCancel">✕</button>' +
+      '</div>';
+    document.body.appendChild(lsOv);
+
+    dom = {
+      stage: stage,
+      badge: stage.querySelector('#mfBadge'),
+      repoLabel: stage.querySelector('#mfRepoLabel'),
+      shaTag: stage.querySelector('#mfShaTag'),
+      dirtyPill: stage.querySelector('#mfDirtyPill'),
+      tabLive: stage.querySelector('#mfTabLive'),
+      setUrlBtn: stage.querySelector('#mfSetUrlBtn'),
+      copyBridgeBtn: stage.querySelector('#mfCopyBridgeBtn'),
+      reloadBtn: stage.querySelector('#mfReloadLiveBtn'),
+      filesPane: stage.querySelector('#mfFilesPane'),
+      diffsPane: stage.querySelector('#mfDiffsPane'),
+      ciPane: stage.querySelector('#mfCiPane'),
+      treeSearch: stage.querySelector('#mfTreeSearch'),
+      treeList: stage.querySelector('#mfTreeList'),
+      edPath: stage.querySelector('#mfEdPath'),
+      edMeta: stage.querySelector('#mfEdMeta'),
+      edArea: stage.querySelector('#mfEditorArea'),
+      lsOv: lsOv,
+      lsBox: lsOv.querySelector('#mfLsBox'),
+      lsNote: lsOv.querySelector('#mfLsNote'),
+      lsLock: lsOv.querySelector('#mfLsLock'),
+      lsCancel: lsOv.querySelector('#mfLsCancel')
+    };
+
+    stage.querySelectorAll('.mf-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setStageMode(btn.getAttribute('data-mode'));
+      });
+    });
+
+    dom.treeSearch.addEventListener('input', function () {
+      state.filter = (dom.treeSearch.value || '').trim().toLowerCase();
+      renderFileTree();
+    });
+
+    dom.edArea.addEventListener('input', function () {
+      var vfs = window.__vfs;
+      if (!vfs || !vfs.activeFile || !vfs.files[vfs.activeFile]) return;
+      var f = vfs.files[vfs.activeFile];
+      f.content = dom.edArea.value;
+      f.dirty = (f.content !== f.original) || !!f.created;
+      f.size = f.content.length;
+      if (vfs.extractFileSummary) {
+        var meta = vfs.extractFileSummary(vfs.activeFile, f.content);
+        f.lines = meta.lines;
+        f.summary = meta.summary;
+      }
+      window.sourceContent = f.content;
+      updateDirtyIndicators();
+      if (typeof window.updateStatusBar === 'function') window.updateStatusBar();
+    });
+
+    dom.setUrlBtn.addEventListener('click', function () {
+      var vfs = window.__vfs;
+      if (!vfs || !vfs.repo) return;
+      var cur = getPreviewUrl(vfs.repo);
+      var next = window.prompt('Set Live Preview URL for ' + vfs.repo + ' (e.g. https://drvbot.onrender.com or http://localhost:3030). Leave blank to clear:', cur);
+      if (next === null) return;
+      savePreviewUrl(vfs.repo, next);
+      if (next.trim()) {
+        setStageMode('live');
+        loadLivePreview(true);
+        if (typeof window.toast === 'function') window.toast('🌐 Live URL saved: ' + next.trim(), 2600);
+      } else {
+        if (typeof window.toast === 'function') window.toast('🔗 Live URL cleared', 2000);
+        renderStage();
+      }
+    });
+
+    dom.copyBridgeBtn.addEventListener('click', async function () {
+      var snip = getRenderBridgeSnippet();
+      try {
+        if (typeof window.__copyText === 'function') await window.__copyText(snip);
+        else await navigator.clipboard.writeText(snip);
+        if (typeof window.toast === 'function') window.toast('🍃 Render Lightshot bridge snippet copied! Save to public/js/cmp-bridge.js', 3800);
+      } catch (e) {
+        if (typeof window.toast === 'function') window.toast('❌ Copy failed', 2500);
+      }
+    });
+
+    dom.reloadBtn.addEventListener('click', function () {
+      if (state.mode !== 'live') setStageMode('live');
+      loadLivePreview(true);
+    });
+
+    setupMultiLightshotOverlay();
+    return dom;
+  }
+
+  function loadLivePreview(forceReload) {
+    var vfs = window.__vfs;
+    var pv = document.getElementById('preview');
+    if (!vfs || !pv) return;
+
+    var liveUrl = getPreviewUrl(vfs.repo);
+    if (liveUrl) {
+      var sep = liveUrl.indexOf('?') >= 0 ? '&' : '?';
+      var target = forceReload ? (liveUrl + sep + '_cmpr=' + Date.now()) : liveUrl;
+      pv.removeAttribute('srcdoc');
+      if (forceReload || pv.src !== liveUrl) pv.src = target;
+      return;
+    }
+
+    var bundled = bundleEmbeddedWebUi(vfs);
+    if (bundled) {
+      if (pv.hasAttribute('src')) pv.removeAttribute('src');
+      pv.srcdoc = (typeof window.__aiProbe === 'function') ? window.__aiProbe(bundled) : bundled;
+      return;
+    }
+
+    if (pv.hasAttribute('src')) pv.removeAttribute('src');
+    pv.srcdoc = '<!doctype html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#000432;color:#cbd5e1;font:13px monospace;text-align:center;padding:24px;"><div><div style="font-size:22px;margin-bottom:8px;">🌐 No Live Preview URL Set</div><div>Click <b>🔗 Live URL</b> above to link your Render or localhost URL for <b>' + escHtml(vfs.repo) + '</b>.</div></div></body>';
+  }
+
+  function setStageMode(nextMode) {
+    var d = ensureStageDom();
+    if (!d) return;
+    state.mode = nextMode;
+    document.body.classList.toggle('mf-mode-live', nextMode === 'live');
+    d.stage.querySelectorAll('.mf-tab').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-mode') === nextMode);
+    });
+    d.filesPane.classList.toggle('show', nextMode === 'files');
+    d.diffsPane.classList.toggle('show', nextMode === 'diffs');
+    d.ciPane.classList.toggle('show', nextMode === 'ci');
+
+    if (nextMode === 'live') loadLivePreview(false);
+    else if (nextMode === 'files') { renderFileTree(); renderActiveEditor(); }
+    else if (nextMode === 'diffs') renderDiffsPane();
+    else if (nextMode === 'ci') renderCiPane();
+  }
+
+  function updateDirtyIndicators() {
+    var d = ensureStageDom();
+    var vfs = window.__vfs;
+    if (!d || !vfs) return;
+    var dirty = vfs.getDirtyPaths ? vfs.getDirtyPaths() : [];
+    d.dirtyPill.textContent = String(dirty.length);
+    d.dirtyPill.classList.toggle('show', dirty.length > 0);
+  }
+
+  function renderFileTree() {
+    var d = ensureStageDom();
+    var vfs = window.__vfs;
+    if (!d || !vfs || !vfs.files) return;
+
+    var allPaths = vfs.getFilePaths ? vfs.getFilePaths() : [];
+    var filt = state.filter;
+    var visible = filt ? allPaths.filter(function (p) { return p.toLowerCase().indexOf(filt) >= 0; }) : allPaths;
+    var groups = groupFiles(visible, vfs.adapter);
+    var groupNames = Object.keys(groups).sort();
+
+    d.treeList.innerHTML = '';
+    if (!visible.length) {
+      d.treeList.innerHTML = '<div style="padding:14px 8px;font-size:10px;color:#64748b;">No files match "' + escHtml(filt) + '"</div>';
+      return;
+    }
+
+    groupNames.forEach(function (gn) {
+      var hd = document.createElement('div');
+      hd.className = 'mf-grp-hd';
+      hd.textContent = gn + ' (' + groups[gn].length + ')';
+      d.treeList.appendChild(hd);
+
+      groups[gn].forEach(function (p) {
+        var f = vfs.files[p];
+        var row = document.createElement('div');
+        var isDirty = !!(f && (f.dirty || f.created));
+        row.className = 'mf-file-row' + (p === vfs.activeFile ? ' active' : '') + (isDirty ? ' dirty' : '');
+        row.title = p;
+        var base = p.split('/').pop();
+        var dirHint = p.indexOf('/') >= 0 ? p.slice(0, p.lastIndexOf('/')) : '';
+        row.innerHTML = '<span style="overflow:hidden;text-overflow:ellipsis;">' + (isDirty ? '● ' : '') + escHtml(base) +
+          (filt && dirHint ? (' <span style="opacity:.5;font-size:9px;">' + escHtml(dirHint) + '</span>') : '') + '</span>' +
+          '<span class="mf-fmeta">' + (f ? f.lines : 0) + 'L</span>';
+        row.addEventListener('click', function () {
+          vfs.setActiveFile(p, true);
+          renderFileTree();
+          renderActiveEditor();
+        });
+        d.treeList.appendChild(row);
+      });
+    });
+  }
+
+  function renderActiveEditor() {
+    var d = ensureStageDom();
+    var vfs = window.__vfs;
+    if (!d || !vfs) return;
+    var p = vfs.activeFile;
+    var f = p && vfs.files[p];
+    if (!f || f.deleted) {
+      d.edPath.textContent = 'No file selected';
+      d.edMeta.textContent = '';
+      d.edArea.value = '';
+      return;
+    }
+    d.edPath.textContent = (f.dirty || f.created ? '● ' : '') + p;
+    d.edMeta.textContent = (f.lines || 0) + ' lines · ' + (f.size / 1024).toFixed(1) + ' KB';
+    if (d.edArea.value !== f.content) d.edArea.value = f.content;
+  }
+
+  function renderDiffsPane() {
+    var d = ensureStageDom();
+    var vfs = window.__vfs;
+    if (!d || !vfs) return;
+    var dirty = vfs.getDirtyPaths ? vfs.getDirtyPaths() : [];
+    if (!dirty.length) {
+      d.diffsPane.innerHTML = '<div class="mf-ci-card"><h4>✅ Clean Workspace</h4>All files match GitHub commit <code>' + escHtml((vfs.headSha || '').slice(0, 7)) + '</code>. Apply a multi-file patch or edit a file to see diffs here.</div>';
+      return;
+    }
+
+    d.diffsPane.innerHTML = '';
+    dirty.forEach(function (p) {
+      var f = vfs.files[p];
+      var card = document.createElement('div');
+      card.className = 'mf-diff-card';
+      var tag = f.deleted ? 'DELETED' : (f.created ? 'CREATED' : 'MODIFIED');
+      var diffLines = f.deleted
+        ? [{ kind: 'del', text: '- (entire file marked for deletion)' }]
+        : buildUnifiedDiffLines(f.original || '', f.content || '', 180);
+
+      var bodyHtml = diffLines.map(function (dl) {
+        var cls = dl.kind === 'add' ? 'mf-diff-add' : (dl.kind === 'del' ? 'mf-diff-del' : 'mf-diff-ctx');
+        return '<span class="' + cls + '">' + escHtml(dl.text) + '</span>';
+      }).join('');
+
+      card.innerHTML =
+        '<div class="mf-diff-hd">' +
+          '<span>[' + tag + '] ' + escHtml(p) + '</span>' +
+          '<button type="button" class="mf-act-btn" data-rev="' + escHtml(p) + '">↶ Revert</button>' +
+        '</div>' +
+        '<pre class="mf-diff-body">' + (bodyHtml || '<span class="mf-diff-ctx">(no visible text diff)</span>') + '</pre>';
+
+      card.querySelector('[data-rev]').addEventListener('click', function () {
+        if (f.created) {
+          delete vfs.files[p];
+        } else {
+          f.content = f.original;
+          f.dirty = false;
+          f.deleted = false;
+          f.size = f.content.length;
+        }
+        if (vfs.activeFile === p) window.sourceContent = (vfs.files[p] ? vfs.files[p].content : '');
+        updateDirtyIndicators();
+        renderDiffsPane();
+        if (typeof window.toast === 'function') window.toast('↶ Reverted ' + p, 2200);
+      });
+      d.diffsPane.appendChild(card);
+    });
+  }
+
+  function renderCiPane() {
+    var d = ensureStageDom();
+    var vfs = window.__vfs;
+    if (!d || !vfs) return;
+    if (typeof window.__mfRenderCiContent === 'function') {
+      window.__mfRenderCiContent(d.ciPane, vfs);
+      return;
+    }
+    var actionsUrl = 'https://github.com/' + vfs.repo + '/actions';
+    var liveUrl = getPreviewUrl(vfs.repo);
+    var stats = vfs.stats || {};
+    d.ciPane.innerHTML =
+      '<div class="mf-ci-card">' +
+        '<h4>🚀 Repository Overview</h4>' +
+        '<div><b>Repo:</b> ' + escHtml(vfs.repo) + ' (' + escHtml(vfs.branch) + ' @ <code>' + escHtml((vfs.headSha || '').slice(0, 7)) + '</code>)</div>' +
+        '<div><b>Adapter:</b> <code>' + escHtml(vfs.adapter) + '</code></div>' +
+        '<div><b>Files Loaded:</b> ' + (stats.loaded || 0) + ' clean · ' + (stats.ignored || 0) + ' ignored (binaries/dumps) · ' + Math.round((vfs.totalBytes || 0) / 1024) + ' KB</div>' +
+        (liveUrl ? ('<div><b>Live URL:</b> <a href="' + escHtml(liveUrl) + '" target="_blank" rel="noopener">' + escHtml(liveUrl) + '</a></div>') : '') +
+        '<div style="margin-top:8px;"><a href="' + escHtml(actionsUrl) + '" target="_blank" rel="noopener">🔗 Open GitHub Actions Runs ↗</a></div>' +
+      '</div>' +
+      '<div class="mf-ci-card" id="mfCiLiveBox">' +
+        '<h4>⚙️ Live Build Tracker</h4>' +
+        '<div style="color:#94a3b8;">Push any multi-file patch to track ' + (vfs.adapter === 'android-apk' ? 'GitHub Actions APK builds & Kotlin errors' : 'Render deployment status') + ' live here.</div>' +
+      '</div>';
+  }
+
+  function renderStage(autoPickDefaultMode) {
+    var vfs = window.__vfs;
+    if (typeof document === 'undefined' || !document.body) return;
+    var multi = !!(vfs && vfs.repo && vfs.isMultiFile && vfs.isMultiFile());
+    document.body.classList.toggle('mf-active', multi);
+    if (!multi) {
+      document.body.classList.remove('mf-mode-live');
+      return;
+    }
+
+    var d = ensureStageDom();
+    var badgeCls = vfs.adapter === 'android-apk' ? 'apk' : (vfs.adapter === 'node-render' ? 'render' : 'multi');
+    var badgeTxt = vfs.adapter === 'android-apk' ? 'APK' : (vfs.adapter === 'node-render' ? 'RENDER' : 'MULTI');
+    d.badge.className = 'mf-badge ' + badgeCls;
+    d.badge.textContent = badgeTxt;
+    d.repoLabel.textContent = vfs.repo.split('/').pop();
+    d.shaTag.textContent = vfs.headSha ? ('@' + vfs.headSha.slice(0, 7)) : '';
+
+    var hasEmbeddedUi = !!(vfs.files['app/src/main/assets/ui/index.html'] || vfs.files['public/index.html']);
+    var hasLiveUrl = !!getPreviewUrl(vfs.repo);
+    d.tabLive.textContent = vfs.adapter === 'android-apk' ? '📱 Web UI' : '🌐 Live';
+    d.tabLive.style.display = (vfs.adapter === 'node-render' || hasLiveUrl || hasEmbeddedUi) ? '' : 'none';
+    d.copyBridgeBtn.style.display = (vfs.adapter === 'node-render' || hasLiveUrl) ? '' : 'none';
+
+    updateDirtyIndicators();
+
+    if (autoPickDefaultMode) {
+      if (vfs.adapter === 'node-render' && hasLiveUrl) state.mode = 'live';
+      else state.mode = 'files';
+    }
+    setStageMode(state.mode);
+  }
+
+  // ── Multi-File Lightshot Overlay (Same-Origin + Cross-Origin Render Bridge) ──
+  function setupMultiLightshotOverlay() {
+    var d = dom;
+    if (!d || !d.lsOv) return;
+    var drawing = false, sx = 0, sy = 0, curRect = null;
+
+    function closeOv() {
+      d.lsOv.classList.remove('open');
+      d.lsBox.style.display = 'none';
+      drawing = false;
+    }
+
+    function openOv() {
+      if (state.mode !== 'live') setStageMode('live');
+      var pv = document.getElementById('preview');
+      if (!pv) return;
+      var r = pv.getBoundingClientRect();
+      d.lsOv.style.left = r.left + 'px';
+      d.lsOv.style.top = r.top + 'px';
+      d.lsOv.style.width = r.width + 'px';
+      d.lsOv.style.height = r.height + 'px';
+      curRect = null;
+      d.lsBox.style.display = 'none';
+      d.lsNote.value = state.visual.note || '';
+      d.lsOv.classList.add('open');
+    }
+
+    d.lsOv.addEventListener('pointerdown', function (e) {
+      if (e.target.closest('#mfLsBar')) return;
+      var r = d.lsOv.getBoundingClientRect();
+      sx = e.clientX - r.left;
+      sy = e.clientY - r.top;
+      drawing = true;
+      curRect = { x: sx, y: sy, w: 0, h: 0 };
+      d.lsBox.style.display = 'block';
+      d.lsBox.style.left = sx + 'px';
+      d.lsBox.style.top = sy + 'px';
+      d.lsBox.style.width = '0px';
+      d.lsBox.style.height = '0px';
+      try { d.lsOv.setPointerCapture(e.pointerId); } catch (ex) {}
+      e.preventDefault();
+    });
+
+    d.lsOv.addEventListener('pointermove', function (e) {
+      if (!drawing || !curRect) return;
+      var r = d.lsOv.getBoundingClientRect();
+      var x = Math.max(0, Math.min(r.width, e.clientX - r.left));
+      var y = Math.max(0, Math.min(r.height, e.clientY - r.top));
+      curRect = { x: Math.min(sx, x), y: Math.min(sy, y), w: Math.abs(x - sx), h: Math.abs(y - sy) };
+      d.lsBox.style.left = curRect.x + 'px';
+      d.lsBox.style.top = curRect.y + 'px';
+      d.lsBox.style.width = curRect.w + 'px';
+      d.lsBox.style.height = curRect.h + 'px';
+    });
+
+    d.lsOv.addEventListener('pointerup', function () { drawing = false; });
+    d.lsCancel.addEventListener('click', closeOv);
+
+    d.lsLock.addEventListener('click', async function () {
+      if (!curRect || curRect.w < 10 || curRect.h < 10) {
+        if (typeof window.toast === 'function') window.toast('⚠️ Drag a box over the preview first', 2200);
+        return;
+      }
+      var note = (d.lsNote.value || '').trim();
+      var rectCopy = { x: curRect.x, y: curRect.y, w: curRect.w, h: curRect.h };
+      closeOv();
+
+      var elements = await inspectMultiPreview(rectCopy);
+      var mapped = mapVisualElementsToVfs(elements, note, rectCopy, window.__vfs);
+      state.visual = {
+        active: true,
+        rect: rectCopy,
+        note: note,
+        elements: elements,
+        matchedFiles: mapped.matchedFiles,
+        report: mapped.report
+      };
+
+      var lbtn = document.getElementById('leafShotBtn');
+      if (lbtn) {
+        lbtn.classList.add('ls-marked');
+        var badge = lbtn.querySelector('.ls-badge');
+        if (badge) badge.textContent = String(mapped.matchedFiles.length || elements.length || '✓');
+      }
+      var inp = document.getElementById('aiInstruction');
+      if (inp && !inp.value.trim() && note) inp.value = note;
+      if (window.__multiGate && window.__multiGate.resetCache) window.__multiGate.resetCache();
+      if (window.__multiGate && window.__multiGate.scheduleWarmup) window.__multiGate.scheduleWarmup(80);
+      if (typeof window.toast === 'function') {
+        window.toast('🍃 Multi-File UI locked (' + elements.length + ' DOM hit(s), ' + mapped.matchedFiles.length + ' repo file(s))', 3000);
+      }
+    });
+
+    window.addEventListener('message', function (ev) {
+      var data = ev.data;
+      if (data && data.cmpInspectResult && state.pendingInspect && data.cmpInspectResult.reqId === state.pendingInspect.reqId) {
+        var resolve = state.pendingInspect.resolve;
+        clearTimeout(state.pendingInspect.timer);
+        state.pendingInspect = null;
+        resolve(Array.isArray(data.cmpInspectResult.elements) ? data.cmpInspectResult.elements : []);
+      }
+    });
+
+    // Capture-phase intercept on #leafShotBtn for multi-file repos
+    var lbtn = document.getElementById('leafShotBtn');
+    if (lbtn && !lbtn.__mfHooked) {
+      lbtn.__mfHooked = true;
+      lbtn.addEventListener('click', function (e) {
+        if (!window.__vfs || !window.__vfs.isMultiFile || !window.__vfs.isMultiFile()) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (d.lsOv.classList.contains('open')) closeOv();
+        else openOv();
+      }, true);
+      lbtn.addEventListener('contextmenu', function (e) {
+        if (!window.__vfs || !window.__vfs.isMultiFile || !window.__vfs.isMultiFile()) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        state.visual = { active: false, rect: null, note: '', elements: [], matchedFiles: [], report: '' };
+        lbtn.classList.remove('ls-marked');
+        if (typeof window.toast === 'function') window.toast('🍃 Multi-file UI target cleared', 1800);
+      }, true);
+    }
+  }
+
+  async function inspectMultiPreview(rect) {
+    var pv = document.getElementById('preview');
+    if (!pv) return [];
+    // 1. Try direct same-origin DOM inspection (works for APK embedded Web UI & same-origin apps)
+    try {
+      var doc = pv.contentDocument;
+      var win = pv.contentWindow;
+      if (doc && doc.body && win) {
+        var out = [];
+        var all = doc.body.querySelectorAll('*');
+        for (var i = 0; i < all.length && out.length < 12; i++) {
+          var el = all[i];
+          if (/^(SCRIPT|STYLE|LINK|META|BR|SVG|PATH)$/.test(el.tagName)) continue;
+          var r = el.getBoundingClientRect();
+          if (r.width < 3 || r.height < 3) continue;
+          var ix = Math.min(rect.x + rect.w, r.right) - Math.max(rect.x, r.left);
+          var iy = Math.min(rect.y + rect.h, r.bottom) - Math.max(rect.y, r.top);
+          if (ix <= 0 || iy <= 0 || (ix * iy) / (r.width * r.height) < 0.4) continue;
+          var cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).filter(Boolean) : [];
+          var cs = win.getComputedStyle(el);
+          out.push({
+            selector: el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls.length ? '.' + cls.slice(0, 2).join('.') : ''),
+            id: el.id || '',
+            classes: cls,
+            text: (el.innerText || '').trim().slice(0, 40),
+            styles: 'bg:' + cs.backgroundColor + '; col:' + cs.color + '; font:' + cs.fontSize
+          });
+        }
+        return out;
+      }
+    } catch (crossOriginErr) {}
+
+    // 2. Cross-origin Render URL: ask the embedded page via postMessage bridge
+    try {
+      if (pv.contentWindow) {
+        return await new Promise(function (resolve) {
+          var reqId = 'ins_' + Date.now();
+          var timer = setTimeout(function () {
+            if (state.pendingInspect && state.pendingInspect.reqId === reqId) {
+              state.pendingInspect = null;
+              resolve([]);
+            }
+          }, 900);
+          state.pendingInspect = { reqId: reqId, resolve: resolve, timer: timer };
+          pv.contentWindow.postMessage({ cmpInspect: { x: rect.x, y: rect.y, w: rect.w, h: rect.h, reqId: reqId } }, '*');
+        });
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  // Hook VFS sync, multi-patch commit/undo/redo & push so stage stays synchronized automatically
+  function wireStageObservers() {
+    if (window.__vfs && !window.__vfs.__stageWrapped) {
+      var origSync = window.__vfs.syncRepoTree;
+      window.__vfs.syncRepoTree = async function (repoName, silent) {
+        var ok = await origSync.apply(this, arguments);
+        if (ok) {
+          state.visual = { active: false, rect: null, note: '', elements: [], matchedFiles: [], report: '' };
+          renderStage(true);
+        }
+        return ok;
+      };
+      var origPush = window.__vfs.atomicCommitPush;
+      window.__vfs.atomicCommitPush = async function (commitMsg) {
+        var ok = await origPush.apply(this, arguments);
+        if (ok) renderStage(false);
+        return ok;
+      };
+      window.__vfs.__stageWrapped = true;
+    }
+
+    if (window.__multiPatch && !window.__multiPatch.__stageWrapped) {
+      ['commitStagedToVfs', 'undo', 'redo'].forEach(function (fn) {
+        var orig = window.__multiPatch[fn];
+        window.__multiPatch[fn] = function () {
+          var res = orig.apply(this, arguments);
+          renderStage(false);
+          return res;
+        };
+      });
+      window.__multiPatch.__stageWrapped = true;
+    }
+  }
+
+  window.__mfStage = {
+    classifyFileGroup: classifyFileGroup,
+    groupFiles: groupFiles,
+    buildUnifiedDiffLines: buildUnifiedDiffLines,
+    bundleEmbeddedWebUi: bundleEmbeddedWebUi,
+    mapVisualElementsToVfs: mapVisualElementsToVfs,
+    getRenderBridgeSnippet: getRenderBridgeSnippet,
+    getPreviewUrl: getPreviewUrl,
+    savePreviewUrl: savePreviewUrl,
+    setMode: setStageMode,
+    render: renderStage,
+    reloadLive: function () { loadLivePreview(true); },
+    getCiContainer: function () { var d = ensureStageDom(); return d ? d.ciPane : null; }
+  };
+
+  wireStageObservers();
+  if (typeof document !== 'undefined' && document.body) {
+    ensureStageDom();
+    if (window.__vfs && window.__vfs.repo) renderStage(true);
+  }
+})();
+</script>
+<!-- CMP_STAGE_END -->
 </body>
 </html>
