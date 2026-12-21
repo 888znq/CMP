@@ -11212,39 +11212,52 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var now = Date.now();
     var hasTheme = dirtyPaths.indexOf(THEME_PATH) >= 0;
     var uiPaths = dirtyPaths.filter(function (p) { return p.indexOf(UI_PREFIX) === 0; });
+    var themeOk = false;
+    var uiOk = false;
+    var uiErr = null;
 
     if (hasTheme) {
       var rawTheme = vfs.files[THEME_PATH] ? vfs.files[THEME_PATH].content : '';
       var parsedTheme = JSON.parse(rawTheme);
       var okTheme = await fbPutJson('q_hot/theme.json', parsedTheme);
       if (!okTheme) throw new Error('Firebase PUT q_hot/theme.json failed');
+      themeOk = true;
     }
 
     if (uiPaths.length) {
-      var uiMap = (await fbGetJson('q_hot/ui.json')) || {};
-      uiPaths.forEach(function (p) {
-        var rel = p.slice(UI_PREFIX.length);
-        var key = rel.replace(/\//g, '__SLASH__').replace(/[.#$\[\]]/g, '_');
-        uiMap[key] = vfs.files[p].content;
-      });
-      var okUi = await fbPutJson('q_hot/ui.json', uiMap);
-      if (!okUi) throw new Error('Firebase PUT q_hot/ui.json failed');
+      try {
+        for (var i = 0; i < uiPaths.length; i++) {
+          var p = uiPaths[i];
+          var rel = p.slice(UI_PREFIX.length);
+          var key = rel.replace(/\//g, '__SLASH__').replace(/\./g, '__DOT__').replace(/[#$\[\]]/g, '_');
+          var okOne = await fbPutJson('q_hot/ui/' + encodeURIComponent(key) + '.json', vfs.files[p].content);
+          if (!okOne) throw new Error('Firebase PUT q_hot/ui/' + key + '.json failed');
+        }
+        uiOk = true;
+      } catch (e) {
+        uiErr = e;
+      }
     }
 
-    var prevMeta = (await fbGetJson('q_hot/meta.json')) || {};
-    var nextMeta = {
-      rev: now,
-      themeRev: hasTheme ? now : (prevMeta.themeRev || 0),
-      uiRev: uiPaths.length ? now : (prevMeta.uiRev || 0),
-      sha: commitSha ? String(commitSha).slice(0, 7) : '',
-      repo: vfs.repo || '',
-      files: dirtyPaths.slice()
-    };
-    var okMeta = await fbPutJson('q_hot/meta.json', nextMeta);
-    if (!okMeta) throw new Error('Firebase PUT q_hot/meta.json failed');
-    return nextMeta;
-  }
+    if (themeOk || uiOk) {
+      var prevMeta = (await fbGetJson('q_hot/meta.json')) || {};
+      var nextMeta = {
+        rev: now,
+        themeRev: themeOk ? now : (prevMeta.themeRev || 0),
+        uiRev: uiOk ? now : (prevMeta.uiRev || 0),
+        sha: commitSha ? String(commitSha).slice(0, 7) : '',
+        repo: vfs.repo || '',
+        files: dirtyPaths.slice()
+      };
+      var okMeta = await fbPutJson('q_hot/meta.json', nextMeta);
+      if (!okMeta) throw new Error('Firebase PUT q_hot/meta.json failed');
+      if (uiErr) throw uiErr;
+      return nextMeta;
+    }
 
+    if (uiErr) throw uiErr;
+    throw new Error('No hot-cache files were uploaded');
+  }
   function wireHotPushHooks() {
     var vfs = window.__vfs;
     if (vfs && !vfs.__hotPushWrapped) {
