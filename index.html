@@ -880,42 +880,34 @@ html.in-pv #patchLoopWrap { display: none !important; }
 
 <!-- CMP_GATE_STYLE_START -->
 <style id="cmp-gate-style">
-#payloadBtn.gate-locked{background:#ff2e5b !important;color:#ffffff !important;border:1px solid #ffffff !important;}
-#payloadBtn.gate-ready{background:#00f58a !important;color:#000000 !important;border:1px solid #ffffff !important;}
-#cmpGateOverlay{position:fixed;inset:0;z-index:99990;background:rgba(0,0,0,0.82);display:none;align-items:center;justify-content:center;padding:14px;font-family:ui-monospace,Consolas,system-ui,sans-serif;}
-#cmpGateOverlay.open{display:flex;}
-#cmpGateBox{width:min(760px,96vw);max-height:88vh;background:#000432;color:#ffffff;border:2px solid #ffffff;display:flex;flex-direction:column;overflow:hidden;}
-#cmpGateHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:#000000;border-bottom:1px solid #ffffff;font-size:12px;}
-#cmpGateTitle{font-weight:700;letter-spacing:0.04em;display:flex;align-items:center;gap:8px;}
-#cmpGateModelTag{font-size:11px;padding:2px 6px;border:1px solid #ffffff;background:#000432;color:#00f58a;}
-#cmpGateHeadBtns{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
-.cg-btn{background:#000000;color:#ffffff;border:1px solid #ffffff;padding:4px 9px;font:600 11px ui-monospace,Consolas,sans-serif;cursor:pointer;text-transform:uppercase;}
-.cg-btn:hover{background:#ffffff;color:#000000;}
-.cg-btn.ok{background:#00f58a;color:#000000;border-color:#00f58a;}
-.cg-btn.warn{background:#ffd600;color:#000000;border-color:#ffd600;}
-.cg-btn.danger{background:#ff2e5b;color:#ffffff;border-color:#ff2e5b;}
-.cg-btn:disabled{opacity:0.45;cursor:not-allowed;}
-#cmpGateMeta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 12px;background:#000000;border-bottom:1px solid rgba(255,255,255,0.35);font-size:11px;color:#b8c0d9;}
-#cmpGateMeta b{color:#ffffff;}
-#cmpGateKeyRow{display:none;align-items:center;gap:8px;padding:8px 12px;background:#000000;border-bottom:1px solid #ffffff;}
-#cmpGateKeyRow.open{display:flex;}
-#cmpGateKeyInput{flex:1;background:#000432;color:#ffffff;border:1px solid #ffffff;padding:5px 8px;font:12px ui-monospace,Consolas,sans-serif;}
-#cmpGateBody{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px;font-size:12px;line-height:1.45;}
-.cg-card{border:1px solid #ffffff;background:#000000;padding:10px;}
-.cg-card.ready{border-color:#00f58a;}
-.cg-card.clarify{border-color:#ffd600;}
-.cg-card.err{border-color:#ff2e5b;}
-.cg-lbl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#b8c0d9;margin-bottom:5px;}
-.cg-q{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.22);}
-.cg-q-txt{font-weight:700;margin-bottom:6px;color:#ffffff;}
-.cg-opts{display:flex;flex-wrap:wrap;gap:6px;}
-.cg-opt{background:#000432;color:#ffffff;border:1px solid #ffffff;padding:4px 8px;font:11px ui-monospace,Consolas,sans-serif;cursor:pointer;}
-.cg-opt.sel{background:#00f58a;color:#000000;border-color:#00f58a;font-weight:700;}
-#cmpGateSlices{font-size:11px;color:#00f58a;white-space:pre-wrap;margin-top:6px;}
-#cmpGateFoot{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#000000;border-top:1px solid #ffffff;}
-#cmpGateReply{flex:1;background:#000432;color:#ffffff;border:1px solid #ffffff;padding:7px 9px;font:12px ui-monospace,Consolas,sans-serif;}
-#cmpGatePickBanner{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:99995;background:#000000;color:#00f58a;border:2px solid #00f58a;padding:6px 14px;font:700 12px ui-monospace,Consolas,sans-serif;display:none;align-items:center;gap:12px;}
-#cmpGatePickBanner.open{display:flex;}
+html body.compact-layout #controlBar #payloadBtn.ng-warming {
+  background: #ffd600 !important;
+  color: #000432 !important;
+  -webkit-text-fill-color: #000432 !important;
+  animation: ngPulse 0.9s ease-in-out infinite alternate !important;
+}
+html body.compact-layout #controlBar #payloadBtn.ng-working {
+  background: #38bdf8 !important;
+  color: #000432 !important;
+  -webkit-text-fill-color: #000432 !important;
+  animation: ngPulse 0.55s ease-in-out infinite alternate !important;
+}
+html body.compact-layout #controlBar #payloadBtn.ng-ready {
+  background: #00f58a !important;
+  color: #000432 !important;
+  -webkit-text-fill-color: #000432 !important;
+  animation: none !important;
+}
+html body.compact-layout #controlBar #payloadBtn.ng-off {
+  background: #94a3b8 !important;
+  color: #000432 !important;
+  -webkit-text-fill-color: #000432 !important;
+  animation: none !important;
+}
+@keyframes ngPulse {
+  from { filter: brightness(0.86); }
+  to   { filter: brightness(1.18); }
+}
 </style>
 <!-- CMP_GATE_STYLE_END -->
 </head>
@@ -5840,832 +5832,668 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 (function () {
   'use strict';
 
-  var KEY_STORAGE = 'aicompiler_gate_key';
+  var KEY_STORAGE    = 'aicompiler_gate_key';
   var BYPASS_STORAGE = 'aicompiler_gate_bypass';
-  var FB_PATH = 'cmp_config/gate_gemini_key';
-  var HARDCODED_KEY = "AIzaSyC-6ghoy8nGTNIBzmWSOoPiHiea19RG8Iw";
-  var DETECTED_DB_URL = "https://system-data-bf026-default-rtdb.asia-southeast1.firebasedatabase.app";
-  var MODELS = ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash'];
+  var FB_PATH        = 'cmp_config/gate_gemini_key';
+  var HARDCODED_KEY  = "AIzaSyC-6ghoy8nGTNIBzmWSOoPiHiea19RG8Iw";
+  var DETECTED_DB_URL= "https://system-data-bf026-default-rtdb.asia-southeast1.firebasedatabase.app";
+  var MODELS         = ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash'];
 
-  var state = {
-    prompt: '',
-    status: 'LOCKED',
-    confidence: 0,
-    activeModel: MODELS[0],
-    history: [],
-    pinnedNodes: [],
-    lastResult: null,
-    compiledPayload: '',
-    selectedOpts: {},
-    picking: false,
-    includeShot: false,
-    keySource: HARDCODED_KEY ? 'hardcoded' : 'none',
-    fbSynced: false
+  var DEBOUNCE_MS    = 1050;
+  var MIN_WARM_CHARS = 6;
+  var MAX_SRC_CHARS  = 360000;
+  var MAX_SLICE_LINES= 580;
+  var SLICE_PAD      = 6;
+
+  var ng = {
+    key: HARDCODED_KEY,
+    fbSynced: false,
+    debounceTimer: 0,
+    abortCtrl: null,
+    inflightKey: '',
+    inflightPromise: null,
+    cache: null,
+    passThroughOnce: false,
+    busyClick: false
   };
 
-  function normalizeRtdbBase(url) {
-    if (!url) return '';
-    return String(url).trim().replace(/\/+$/, '');
+  ['cmpGateOverlay', 'cmpGatePickBanner'].forEach(function (id) {
+    var oldEl = document.getElementById(id);
+    if (oldEl && oldEl.parentNode) oldEl.parentNode.removeChild(oldEl);
+  });
+
+  function normUrl(u) { return String(u || '').trim().replace(/\/+$/, ''); }
+  function readLocalKey() { try { return (localStorage.getItem(KEY_STORAGE) || '').trim(); } catch (e) { return ''; } }
+  function writeLocalKey(k) { try { localStorage.setItem(KEY_STORAGE, String(k || '').trim()); } catch (e) {} }
+  function isBypass() { try { return localStorage.getItem(BYPASS_STORAGE) === '1'; } catch (e) { return false; } }
+  function setBypass(v) { try { localStorage.setItem(BYPASS_STORAGE, v ? '1' : '0'); } catch (e) {} }
+
+  function fastHash(str) {
+    var s = String(str || ''), h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h) ^ s.charCodeAt(i);
+    return (h >>> 0).toString(16);
   }
 
-  function getFirebaseRtdbUrl() {
+  function getRtdbUrl() {
     try {
       if (window.firebase && typeof window.firebase.app === 'function') {
-        var opts = window.firebase.app().options || {};
-        if (opts.databaseURL) return normalizeRtdbBase(opts.databaseURL);
-        if (opts.projectId) return 'https://' + opts.projectId + '-default-rtdb.firebaseio.com';
+        var o = window.firebase.app().options || {};
+        if (o.databaseURL) return normUrl(o.databaseURL);
       }
     } catch (e) {}
-    try {
-      if (window.firebaseConfig && window.firebaseConfig.databaseURL) {
-        return normalizeRtdbBase(window.firebaseConfig.databaseURL);
-      }
-      if (window.firebaseConfig && window.firebaseConfig.projectId) {
-        return 'https://' + window.firebaseConfig.projectId + '-default-rtdb.firebaseio.com';
-      }
-    } catch (e) {}
-    return normalizeRtdbBase(DETECTED_DB_URL);
-  }
-
-  function readLocalKey() {
-    try { return (localStorage.getItem(KEY_STORAGE) || '').trim(); } catch (e) { return ''; }
-  }
-  function writeLocalKey(k) {
-    try { localStorage.setItem(KEY_STORAGE, (k || '').trim()); } catch (e) {}
-  }
-  function getApiKey() {
-    return readLocalKey() || HARDCODED_KEY || '';
+    return normUrl(DETECTED_DB_URL);
   }
 
   async function pullKeyFromFirebase() {
-    // 1. SDK Realtime Database if available
-    try {
-      if (window.firebase && typeof window.firebase.database === 'function') {
-        var snap = await window.firebase.database().ref(FB_PATH).get();
-        var val = snap && typeof snap.val === 'function' ? snap.val() : null;
-        if (typeof val === 'string' && val.trim()) {
-          writeLocalKey(val.trim());
-          state.keySource = 'firebase-sdk';
-          state.fbSynced = true;
-          return val.trim();
-        }
-      }
-    } catch (e) {}
-
-    // 2. REST RTDB fallback
-    var base = getFirebaseRtdbUrl();
+    if (ng.fbSynced && (readLocalKey() || ng.key)) return readLocalKey() || ng.key;
+    var base = getRtdbUrl();
     if (base) {
       try {
         var res = await fetch(base + '/' + FB_PATH + '.json', { cache: 'no-store' });
         if (res.ok) {
           var data = await res.json();
           if (typeof data === 'string' && data.trim()) {
-            writeLocalKey(data.trim());
-            state.keySource = 'firebase-rest';
-            state.fbSynced = true;
-            return data.trim();
+            ng.key = data.trim();
+            ng.fbSynced = true;
+            writeLocalKey(ng.key);
+            return ng.key;
           }
         }
       } catch (e) {}
     }
-
-    // 3. Hardcoded seed -> push to Firebase if reachable
-    var seed = HARDCODED_KEY || readLocalKey();
-    if (seed) {
-      writeLocalKey(seed);
-      await saveKeyToFirebase(seed);
+    var fallback = readLocalKey() || HARDCODED_KEY || '';
+    if (fallback) {
+      ng.key = fallback;
+      writeLocalKey(fallback);
     }
-    return seed;
+    return fallback;
   }
 
   async function saveKeyToFirebase(key) {
-    var clean = (key || '').trim();
+    var clean = String(key || '').trim();
     if (!clean) return false;
+    ng.key = clean;
     writeLocalKey(clean);
-    var ok = false;
-
+    var base = getRtdbUrl();
+    if (!base) return false;
     try {
-      if (window.firebase && typeof window.firebase.database === 'function') {
-        await window.firebase.database().ref(FB_PATH).set(clean);
-        ok = true;
-        state.keySource = 'firebase-sdk';
-      }
-    } catch (e) {}
-
-    var base = getFirebaseRtdbUrl();
-    if (!ok && base) {
-      try {
-        var res = await fetch(base + '/' + FB_PATH + '.json', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(clean)
-        });
-        if (res.ok) {
-          ok = true;
-          state.keySource = 'firebase-rest';
-        }
-      } catch (e) {}
-    }
-    state.fbSynced = ok;
-    return ok;
-  }
-
-  function isBypass() {
-    try { return localStorage.getItem(BYPASS_STORAGE) === '1'; } catch (e) { return false; }
-  }
-  function setBypass(v) {
-    try { localStorage.setItem(BYPASS_STORAGE, v ? '1' : '0'); } catch (e) {}
-  }
-
-  function cleanRepoLabel(rawLabel) {
-    var s = String(rawLabel || 'unknown').trim();
-    s = s.replace(/\s*\(Drag to shortcut bar to pin\)\s*/gi, '').trim();
-    return s || 'unknown';
+      var res = await fetch(base + '/' + FB_PATH + '.json', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(clean)
+      });
+      ng.fbSynced = !!res.ok;
+      return !!res.ok;
+    } catch (e) { return false; }
   }
 
   function getActiveRepoInfo() {
-    var repo = 'unknown';
-    var file = 'index.html';
-    try {
-      var activeBtn = document.querySelector('#repoBar .repo-btn.active');
-      if (activeBtn) repo = (activeBtn.dataset && activeBtn.dataset.repo) || activeBtn.title || activeBtn.textContent;
-      var fp = document.getElementById('ghFilePath');
-      if (fp && fp.value && fp.value.trim()) file = fp.value.trim();
-      if (window.__v5Ctx) {
-        if (window.__v5Ctx.repo) repo = window.__v5Ctx.repo;
-        if (window.__v5Ctx.file) file = window.__v5Ctx.file;
-      }
-    } catch (e) {}
-    return { repo: cleanRepoLabel(repo), file: file };
+    var repo = (typeof window.ghCurrentRepo === 'string' && window.ghCurrentRepo) ? window.ghCurrentRepo : '';
+    var file = (typeof window.ghFilePath === 'string' && window.ghFilePath) ? window.ghFilePath : 'index.html';
+    if (!repo) {
+      try {
+        var b = document.querySelector('#repoBar .repo-btn.active');
+        if (b) repo = (b.title || b.textContent || '').replace(/\s*\(Drag to shortcut bar to pin\)\s*/gi, '').trim();
+      } catch (e) {}
+    }
+    return { repo: repo || 'local', file: file || 'index.html' };
   }
 
-  function getSourceCode() {
+  function getRawSource() {
+    if (typeof window.sourceContent === 'string' && window.sourceContent.length > 0) return window.sourceContent;
     try {
-      if (window.__v5Ctx) {
-        if (typeof window.__v5Ctx.getSource === 'function') {
-          var s = window.__v5Ctx.getSource();
-          if (s && s.length > 20) return s;
-        }
-        if (typeof window.__v5Ctx.source === 'string' && window.__v5Ctx.source.length > 20) return window.__v5Ctx.source;
-      }
       var cv = document.getElementById('codeView');
-      if (cv) {
-        var val = (typeof cv.value === 'string' && cv.value.length > 20) ? cv.value : (cv.textContent || '');
-        if (val.length > 20) return val;
-      }
-      var prev = document.getElementById('preview');
-      if (prev && prev.srcdoc && prev.srcdoc.length > 20) return prev.srcdoc;
+      if (cv && cv.value && cv.value.length > 0) return cv.value;
     } catch (e) {}
     return '';
   }
 
-  function numberLines(src) {
-    var lines = src.split(/\r?\n/);
-    var out = new Array(lines.length);
-    for (var i = 0; i < lines.length; i++) out[i] = 'L' + (i + 1) + ': ' + lines[i];
-    return { text: out.join('\n'), lines: lines };
+  function buildCacheKey(promptText) {
+    var info = getActiveRepoInfo();
+    var src  = getRawSource();
+    return info.repo + '|' + info.file + '|' + src.length + ':' + fastHash(src) + '|' + String(promptText || '').trim();
+  }
+
+  function setBtnState(mode, titleText) {
+    var btn = document.getElementById('payloadBtn');
+    if (!btn) return;
+    btn.classList.remove('gate-locked', 'gate-ready', 'ng-warming', 'ng-working', 'ng-ready', 'ng-off');
+    if (mode) btn.classList.add(mode);
+    if (titleText) btn.title = titleText;
+  }
+
+  function refreshBtnVisual() {
+    if (isBypass()) {
+      setBtnState('ng-off', 'Neural Gateway OFF (right-click ▲ to turn ON)');
+      return;
+    }
+    var inp = document.getElementById('aiInstruction');
+    var txt = inp ? (inp.value || '').trim() : '';
+    if (!txt) {
+      setBtnState('', 'Silent Neural Gateway ON (right-click ▲ to toggle)');
+      return;
+    }
+    var k = buildCacheKey(txt);
+    if (ng.cache && ng.cache.key === k) {
+      setBtnState('ng-ready', '⚡ 1-Shot Neural Payload READY (' + ng.cache.model + ', ' + ng.cache.slicesCount + ' slice(s)) — click ▲ to copy instantly');
+    } else if (ng.inflightPromise && ng.inflightKey === k) {
+      setBtnState(ng.busyClick ? 'ng-working' : 'ng-warming', '🧠 Neural Gateway compiling exact slices in background…');
+    } else {
+      setBtnState('', 'Silent Neural Gateway ON — click ▲ to compile & copy 1-shot payload');
+    }
+  }
+
+  function shouldBypassPrompt(txt) {
+    if (!txt) return true;
+    if (txt.indexOf('=>') >= 0) return true;
+    if (/(?:^|\s)@(?:raw|code|fresh|part\d+)\b/i.test(txt)) return true;
+    return false;
   }
 
   function collectDomSnapshot() {
     var prev = document.getElementById('preview');
-    if (!prev) return '(preview iframe not found)';
+    if (!prev) return '';
     try {
       var doc = prev.contentDocument;
-      if (!doc || !doc.body) return '(preview document empty)';
-      var vw = prev.clientWidth || 0;
-      var vh = prev.clientHeight || 0;
+      if (!doc || !doc.body) return '';
       var els = doc.body.querySelectorAll('*');
-      var rows = ['VIEWPORT: ' + vw + 'x' + vh + ' | ELEMENTS: ' + els.length];
+      var rows = ['VIEWPORT: ' + (prev.clientWidth || 0) + 'x' + (prev.clientHeight || 0)];
       var count = 0;
-      for (var i = 0; i < els.length && count < 120; i++) {
+      for (var i = 0; i < els.length && count < 110; i++) {
         var el = els[i];
         var tag = el.tagName.toLowerCase();
-        if (tag === 'script' || tag === 'style' || tag === 'svg' || tag === 'path' || tag === 'link' || tag === 'meta') continue;
+        if (/^(script|style|svg|path|link|meta|noscript|br)$/.test(tag)) continue;
         var cs = doc.defaultView ? doc.defaultView.getComputedStyle(el) : null;
         if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
         var r = el.getBoundingClientRect();
         if (r.width < 2 || r.height < 2) continue;
         var id = el.id ? '#' + el.id : '';
-        var cls = (typeof el.className === 'string' && el.className.trim()) ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
-        var txt = (el.childNodes.length === 1 && el.childNodes[0].nodeType === 3) ? el.textContent.trim().slice(0, 40) : '';
-        var bg = cs ? cs.backgroundColor : '';
-        var col = cs ? cs.color : '';
-        rows.push(
-          '  ' + tag + id + cls +
-          (txt ? ' "' + txt.replace(/"/g, "'") + '"' : '') +
-          ' (' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ')' +
-          (bg && bg !== 'rgba(0, 0, 0, 0)' ? ' bg=' + bg : '') +
-          (col ? ' col=' + col : '')
-        );
+        var cls = (typeof el.className === 'string' && el.className.trim())
+          ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
+        var txt = (el.childNodes.length === 1 && el.childNodes[0].nodeType === 3)
+          ? el.textContent.trim().slice(0, 36) : '';
+        var bg = cs && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? (' bg=' + cs.backgroundColor) : '';
+        var col = cs ? (' col=' + cs.color) : '';
+        rows.push('  ' + tag + id + cls + (txt ? ' "' + txt.replace(/"/g, "'") + '"' : '') +
+          ' (' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ')' + bg + col);
         count++;
       }
       return rows.join('\n');
-    } catch (e) {
-      return '(DOM snapshot unavailable: ' + e.message + ')';
-    }
+    } catch (e) { return ''; }
   }
 
-  async function capturePreviewShot() {
-    if (!state.includeShot) return null;
+  function collectRuntimeErrors() {
     try {
-      var prev = document.getElementById('preview');
-      if (!prev || !prev.contentDocument || !prev.contentDocument.body) return null;
-      if (typeof window.html2canvas !== 'function' && typeof window.loadH2C === 'function') {
-        await window.loadH2C();
-      }
-      if (typeof window.html2canvas !== 'function') return null;
-      var canvas = await window.html2canvas(prev.contentDocument.body, {
-        scale: 0.65,
-        useCORS: true,
-        logging: false,
-        backgroundColor: '#000000'
-      });
-      var dataUrl = canvas.toDataURL('image/jpeg', 0.72);
-      return dataUrl.split(',')[1] || null;
-    } catch (e) {
-      return null;
+      var pv = document.getElementById('preview');
+      var list = (pv && pv.contentWindow && pv.contentWindow.__aiErrs) ? pv.contentWindow.__aiErrs : [];
+      if (!list.length) return '';
+      return list.slice(0, 6).map(function (e) {
+        return e.k + ': ' + e.m + (e.l ? ' @L' + e.l : '');
+      }).join('\n');
+    } catch (e) { return ''; }
+  }
+
+  function buildNumberedSource(src, promptText) {
+    var lines = src.replace(/\r\n/g, '\n').split('\n');
+    if (src.length <= MAX_SRC_CHARS) {
+      var out = new Array(lines.length);
+      for (var i = 0; i < lines.length; i++) out[i] = 'L' + (i + 1) + ': ' + lines[i];
+      return { text: out.join('\n'), lines: lines };
     }
+    var symText = (window.__v5Ctx && window.__v5Ctx.buildPayload)
+      ? window.__v5Ctx.buildPayload(src, promptText, getActiveRepoInfo().repo, getActiveRepoInfo().file, [], '', false)
+      : src.slice(0, MAX_SRC_CHARS);
+    return { text: symText, lines: lines };
   }
 
-  function describeNode(el, doc) {
-    var tag = el.tagName.toLowerCase();
-    var id = el.id ? '#' + el.id : '';
-    var cls = (typeof el.className === 'string' && el.className.trim()) ? '.' + el.className.trim().split(/\s+/).join('.') : '';
-    var r = el.getBoundingClientRect();
-    var cs = doc.defaultView ? doc.defaultView.getComputedStyle(el) : null;
-    return {
-      selector: tag + id + cls,
-      rect: Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height),
-      styles: cs ? ('display:' + cs.display + '; pos:' + cs.position + '; bg:' + cs.backgroundColor + '; color:' + cs.color + '; font:' + cs.fontSize) : '',
-      outerSnippet: (el.outerHTML || '').slice(0, 320)
-    };
-  }
+  function mergeAndVerifyRanges(lines, rawRanges, anchors) {
+    var total = lines.length;
+    var norm = [];
 
-  var overlay = document.getElementById('cmpGateOverlay');
-  if (!overlay) {
-    overlay = document.createElement('div');
-    overlay.id = 'cmpGateOverlay';
-    overlay.innerHTML =
-      '<div id="cmpGateBox">' +
-        '<div id="cmpGateHead">' +
-          '<div id="cmpGateTitle"><span>CMP ONE-SHOT GATE</span><span id="cmpGateModelTag">gemini-4-helium</span></div>' +
-          '<div id="cmpGateHeadBtns">' +
-            '<button id="cgPickBtn" class="cg-btn" type="button">Pick DOM</button>' +
-            '<button id="cgShotBtn" class="cg-btn" type="button">Shot: OFF</button>' +
-            '<button id="cgKeyBtn" class="cg-btn" type="button">Key</button>' +
-            '<button id="cgBypassBtn" class="cg-btn" type="button">Gate: ON</button>' +
-            '<button id="cgCloseBtn" class="cg-btn danger" type="button">X</button>' +
-          '</div>' +
-        '</div>' +
-        '<div id="cmpGateKeyRow">' +
-          '<span style="font-size:11px;font-weight:700;">GEMINI KEY:</span>' +
-          '<input id="cmpGateKeyInput" type="password" placeholder="AIzaSy...">' +
-          '<button id="cgSaveKeyBtn" class="cg-btn ok" type="button">Save + FB</button>' +
-        '</div>' +
-        '<div id="cmpGateMeta"></div>' +
-        '<div id="cmpGateBody"></div>' +
-        '<div id="cmpGateFoot">' +
-          '<input id="cmpGateReply" type="text" placeholder="Answer in Hindi/English or refine intent...">' +
-          '<button id="cgSendBtn" class="cg-btn warn" type="button">Confirm</button>' +
-          '<button id="cgCopyReadyBtn" class="cg-btn ok" type="button" disabled>Copy 1-Shot</button>' +
-        '</div>' +
-      '</div>';
-    document.body.appendChild(overlay);
-  }
+    function pushRange(s, e, reason) {
+      var a = Math.max(1, Math.min(total, parseInt(s, 10) || 1));
+      var b = Math.max(1, Math.min(total, parseInt(e, 10) || a));
+      if (b < a) { var t = a; a = b; b = t; }
+      norm.push({ start: Math.max(1, a - SLICE_PAD), end: Math.min(total, b + SLICE_PAD), reason: String(reason || '') });
+    }
 
-  var pickBanner = document.getElementById('cmpGatePickBanner');
-  if (!pickBanner) {
-    pickBanner = document.createElement('div');
-    pickBanner.id = 'cmpGatePickBanner';
-    pickBanner.innerHTML = '<span>PICK MODE: Click any element in preview</span><button id="cgCancelPickBtn" class="cg-btn danger" type="button">Cancel</button>';
-    document.body.appendChild(pickBanner);
-  }
-
-  var elModelTag   = document.getElementById('cmpGateModelTag');
-  var elMeta       = document.getElementById('cmpGateMeta');
-  var elBody       = document.getElementById('cmpGateBody');
-  var elKeyRow     = document.getElementById('cmpGateKeyRow');
-  var elKeyInput   = document.getElementById('cmpGateKeyInput');
-  var elReply      = document.getElementById('cmpGateReply');
-  var btnPick      = document.getElementById('cgPickBtn');
-  var btnShot      = document.getElementById('cgShotBtn');
-  var btnKey       = document.getElementById('cgKeyBtn');
-  var btnBypass    = document.getElementById('cgBypassBtn');
-  var btnClose     = document.getElementById('cgCloseBtn');
-  var btnSaveKey   = document.getElementById('cgSaveKeyBtn');
-  var btnSend      = document.getElementById('cgSendBtn');
-  var btnCopyReady = document.getElementById('cgCopyReadyBtn');
-  var btnCancelPick= document.getElementById('cgCancelPickBtn');
-
-  function esc(s) {
-    return String(s || '').replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
-  }
-
-  function syncButtons() {
-    var payloadBtn = document.getElementById('payloadBtn');
-    var bypass = isBypass();
-    btnBypass.textContent = bypass ? 'Gate: OFF' : 'Gate: ON';
-    btnBypass.className = 'cg-btn ' + (bypass ? 'danger' : 'ok');
-    btnShot.textContent = state.includeShot ? 'Shot: ON' : 'Shot: OFF';
-    btnShot.className = 'cg-btn ' + (state.includeShot ? 'ok' : '');
-    elModelTag.textContent = state.activeModel;
-    btnCopyReady.disabled = (state.status !== 'READY' || !state.compiledPayload);
-
-    if (payloadBtn) {
-      payloadBtn.classList.remove('gate-locked', 'gate-ready');
-      if (!bypass) {
-        if (state.status === 'READY' && state.compiledPayload) {
-          payloadBtn.classList.add('gate-ready');
-          payloadBtn.title = 'Gate READY — click to copy One-Shot Zero-Hop Payload';
-        } else {
-          payloadBtn.classList.add('gate-locked');
-          payloadBtn.title = 'Gate LOCKED — click to validate & compile One-Shot Payload with Gemini';
+    if (Array.isArray(rawRanges)) {
+      for (var i = 0; i < rawRanges.length; i++) {
+        if (rawRanges[i] && (rawRanges[i].start || rawRanges[i].end)) {
+          pushRange(rawRanges[i].start, rawRanges[i].end || rawRanges[i].start, rawRanges[i].reason);
         }
       }
     }
-  }
 
-  function updateMeta() {
-    var info = getActiveRepoInfo();
-    var src = getSourceCode();
-    var lines = src ? src.split(/\r?\n/).length : 0;
-    elMeta.innerHTML =
-      '<span>REPO: <b>' + esc(info.repo) + '</b></span>' +
-      '<span>FILE: <b>' + esc(info.file) + ' (' + lines + 'L)</b></span>' +
-      '<span>KEY: <b>' + esc(state.keySource) + (state.fbSynced ? '/FB' : '') + '</b></span>' +
-      '<span>STATUS: <b>' + esc(state.status) + (state.confidence ? ' (' + state.confidence + '%)' : '') + '</b></span>';
-  }
-
-  function copyPayloadText(text) {
-    if (typeof window.__copyText === 'function') {
-      try { window.__copyText(text); return Promise.resolve(true); } catch (e) {}
+    function mergeAll(list) {
+      list.sort(function (x, y) { return x.start - y.start; });
+      var m = [];
+      for (var j = 0; j < list.length; j++) {
+        var cur = list[j];
+        if (!m.length || cur.start > m[m.length - 1].end + 3) {
+          m.push({ start: cur.start, end: cur.end, reason: cur.reason });
+        } else {
+          m[m.length - 1].end = Math.max(m[m.length - 1].end, cur.end);
+          if (cur.reason && m[m.length - 1].reason.indexOf(cur.reason) < 0) {
+            m[m.length - 1].reason = m[m.length - 1].reason ? (m[m.length - 1].reason + '; ' + cur.reason) : cur.reason;
+          }
+        }
+      }
+      return m;
     }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () { return fallbackCopy(text); });
+
+    var merged = mergeAll(norm);
+
+    if (Array.isArray(anchors) && anchors.length) {
+      var coveredText = merged.map(function (rg) {
+        return lines.slice(rg.start - 1, rg.end).join('\n');
+      }).join('\n');
+
+      for (var aIdx = 0; aIdx < anchors.length; aIdx++) {
+        var tok = String(anchors[aIdx] || '').trim();
+        if (tok.length < 3 || coveredText.indexOf(tok) >= 0) continue;
+        var tokLo = tok.toLowerCase();
+        var hits = 0;
+        for (var lIdx = 0; lIdx < total && hits < 2; lIdx++) {
+          if (lines[lIdx].indexOf(tok) >= 0 || lines[lIdx].toLowerCase().indexOf(tokLo) >= 0) {
+            norm.push({ start: Math.max(1, lIdx + 1 - 10), end: Math.min(total, lIdx + 1 + 14), reason: 'anchor: ' + tok });
+            hits++;
+          }
+        }
+      }
+      merged = mergeAll(norm);
     }
-    return Promise.resolve(fallbackCopy(text));
-  }
 
-  function fallbackCopy(text) {
-    try {
-      var ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.cssText = 'position:fixed;left:-9999px;top:0;';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-      return true;
-    } catch (e) { return false; }
-  }
-
-  function buildOneShotPayload(res) {
-    var info = getActiveRepoInfo();
-    var src = getSourceCode();
-    var lines = src.split(/\r?\n/);
-    var ranges = Array.isArray(res.target_ranges) ? res.target_ranges : [];
-
-    var norm = [];
-    for (var i = 0; i < ranges.length; i++) {
-      var s = Math.max(1, (parseInt(ranges[i].start, 10) || 1) - 4);
-      var e = Math.min(lines.length, (parseInt(ranges[i].end, 10) || s) + 4);
-      if (e < s) { var tmp = s; s = e; e = tmp; }
-      norm.push({ start: s, end: e, reason: ranges[i].reason || '' });
-    }
-    norm.sort(function (a, b) { return a.start - b.start; });
-    var merged = [];
-    for (var j = 0; j < norm.length; j++) {
-      var cur = norm[j];
-      if (!merged.length || cur.start > merged[merged.length - 1].end + 2) {
-        merged.push(cur);
-      } else {
-        merged[merged.length - 1].end = Math.max(merged[merged.length - 1].end, cur.end);
-        if (cur.reason) merged[merged.length - 1].reason += '; ' + cur.reason;
+    var capped = [];
+    var budget = MAX_SLICE_LINES;
+    for (var k = 0; k < merged.length && budget > 0; k++) {
+      var rg = merged[k];
+      var len = rg.end - rg.start + 1;
+      if (len <= budget) {
+        capped.push(rg);
+        budget -= len;
+      } else if (budget >= 20) {
+        capped.push({ start: rg.start, end: rg.start + budget - 1, reason: rg.reason + ' (trimmed)' });
+        budget = 0;
       }
     }
+    return capped;
+  }
 
-    var sliceBlocks = [];
-    for (var k = 0; k < merged.length; k++) {
-      var rg = merged[k];
-      var snippet = lines.slice(rg.start - 1, rg.end).join('\n');
-      sliceBlocks.push(
-        '==== SLICE: ' + info.file + ' (L' + rg.start + '-L' + rg.end + ' / ' + lines.length + 'L)' +
-        (rg.reason ? ' — ' + rg.reason : '') + ' ====\n' + snippet
-      );
+  function assembleOneShotPayload(parsed, lines, rawPrompt, modelUsed) {
+    var info = getActiveRepoInfo();
+    var merged = mergeAndVerifyRanges(lines, parsed.target_ranges, parsed.search_anchors);
+
+    var sliceBlocks = merged.map(function (rg) {
+      var body = lines.slice(rg.start - 1, rg.end).join('\n');
+      return '==== SLICE: ' + info.file + ' (L' + rg.start + '-L' + rg.end + ' / ' + lines.length + 'L' +
+        (rg.reason ? ' — ' + rg.reason : '') + ') ====\n' + body;
+    });
+
+    var invariants = (Array.isArray(parsed.safety_invariants) && parsed.safety_invariants.length)
+      ? ('\n=== SAFETY INVARIANTS ===\n- ' + parsed.safety_invariants.join('\n- ') + '\n')
+      : '';
+
+    var extras = [];
+    if (typeof window.__aiExtra === 'function') {
+      try {
+        window.__aiExtra(false, rawPrompt).forEach(function (x) {
+          if (x && x.indexOf('=== CONNECTIONS') !== 0) extras.push(x);
+        });
+      } catch (e) {}
     }
 
-    var pinnedTxt = '';
-    if (state.pinnedNodes.length) {
-      pinnedTxt = '\n=== PINNED DOM ELEMENTS ===\n' + state.pinnedNodes.map(function (n, idx) {
-        return '#' + (idx + 1) + ' ' + n.selector + ' (' + n.rect + ') [' + n.styles + ']\n  ' + n.outerSnippet;
-      }).join('\n') + '\n';
-    }
+    var S = '===' + 'SPLIT' + '===';
+    var B = '===' + 'BLOCK' + '===';
+    var E = '===' + 'END_PATCH' + '===';
+    var P = '===' + 'PULL' + '===';
+    var EP= '===' + 'END_PULL' + '===';
 
-    return [
-      'PATCHING SESSION (ONE-SHOT ZERO-HOP v6) — Repo: ' + info.repo + ' | File: ' + info.file + ' (' + lines.length + ' lines).',
-      'PRE-VALIDATED BY: ' + state.activeModel + ' (Confidence: ' + (res.confidence || 100) + '%)',
-      'RULE: All exact OLD code slices required for this edit are ALREADY attached below. Do NOT emit ===PULL=== unless a critical line is genuinely missing.',
+    var sections = [
+      'PATCHING SESSION (SILENT NEURAL ONE-SHOT v7) — Repo: ' + info.repo + ' | File: ' + info.file + ' (' + lines.length + 'L)',
+      'NEURAL COMPILER: ' + modelUsed + ' | ZERO-HOP MODE: All verified target slices are pre-attached below. Emit the final patch directly in ONE turn (do NOT emit ' + P + ' unless a critical line is genuinely absent).',
       '',
-      '=== LOCKED SPECIFICATION ===',
-      res.refined_prompt || state.prompt,
-      pinnedTxt,
-      '=== EXACT SOURCE SLICES (USE THESE VERBATIM FOR OLD LINES) ===',
-      sliceBlocks.length ? sliceBlocks.join('\n\n') : '(No slice ranges returned — emit ===PULL=== if needed)',
+      '=== NEURAL ENGINEERING SPECIFICATION ===',
+      String(parsed.neural_spec || rawPrompt).trim(),
+      invariants ? invariants.trim() : '',
       '',
-      '=== STRICT PATCH FORMAT ===',
-      'Output the ENTIRE patch inside ONE fenced code block (minimal 2-4 unique OLD context lines):',
+      '=== VERIFIED EXACT SOURCE SLICES (COPY OLD LINES VERBATIM FROM HERE) ===',
+      sliceBlocks.length ? sliceBlocks.join('\n\n') : '(No slice ranges matched — emit ' + P + ' ... ' + EP + ' if needed.)',
+      extras.length ? ('\n' + extras.join('\n\n')) : '',
+      '',
+      '=== STRICT PATCH OUTPUT PROTOCOL ===',
+      'Return ONLY ONE fenced code block (plus at most one plain sentence before it naming the confirmed root cause). Minimal 2-4 unique verbatim OLD context lines:',
       '==== FILE: ' + info.file + ' ====',
       '<exact unique OLD lines>',
-      '===SPLIT===',
+      S,
       '<NEW lines>',
-      '(Separate multiple edits with ===BLOCK=== on its own line; use var instead of const/let inside re-executed blocks.)',
-      'Immediately after the closing triple-backtick fence, output ONLY the single line ===END_PATCH===.'
-    ].join('\n');
+      '(Separate multiple independent edits with ' + B + ' on its own line. Use var instead of const/let in re-executed blocks. Verify all brackets/parens/tags are balanced.)',
+      'Immediately after the closing triple-backtick fence, output ONLY the single line ' + E + ' so CMP auto-applies, verifies runtime, pushes, and refreshes.'
+    ];
+
+    var text = sections.filter(function (s) { return s !== ''; }).join('\n');
+    return {
+      payload: text + '\u200B\u200B\u200B',
+      slicesCount: sliceBlocks.length
+    };
   }
 
-  function renderBody(errMsg) {
-    updateMeta();
-    syncButtons();
-    var html = '';
+  async function compileNeuralPayload(promptText, opts) {
+    opts = opts || {};
+    var cacheKey = buildCacheKey(promptText);
+    if (ng.cache && ng.cache.key === cacheKey) return ng.cache;
+    if (ng.inflightPromise && ng.inflightKey === cacheKey) return ng.inflightPromise;
 
-    if (errMsg) {
-      html += '<div class="cg-card err"><div class="cg-lbl">Gate Error</div><div>' + esc(errMsg) + '</div></div>';
+    if (ng.abortCtrl) {
+      try { ng.abortCtrl.abort(); } catch (e) {}
     }
-    if (state.status === 'THINKING') {
-      html += '<div class="cg-card"><div class="cg-lbl">Analyzing Source + DOM</div><div>Calling <b>' + esc(state.activeModel) + '</b> with full repo context...</div></div>';
-    }
-    if (state.lastResult) {
-      var r = state.lastResult;
-      var cls = r.status === 'READY' ? 'ready' : 'clarify';
-      html += '<div class="cg-card ' + cls + '">';
-      html += '<div class="cg-lbl">' + (r.status === 'READY' ? 'UNLOCKED — 100% CLEAR (ONE-SHOT READY)' : 'CLARIFICATION NEEDED (PAYLOAD LOCKED)') + ' · ' + (r.confidence || 0) + '%</div>';
-      html += '<div><b>Understanding:</b> ' + esc(r.summary || '') + '</div>';
+    var ctrl = new AbortController();
+    ng.abortCtrl = ctrl;
+    ng.inflightKey = cacheKey;
 
-      if (r.status === 'CLARIFY' && Array.isArray(r.questions) && r.questions.length) {
-        for (var i = 0; i < r.questions.length; i++) {
-          var q = r.questions[i];
-          var qid = q.id || ('q' + i);
-          html += '<div class="cg-q"><div class="cg-q-txt">' + (i + 1) + '. ' + esc(q.question) + '</div>';
-          if (Array.isArray(q.options) && q.options.length) {
-            html += '<div class="cg-opts">';
-            for (var j = 0; j < q.options.length; j++) {
-              var opt = String(q.options[j]);
-              var sel = state.selectedOpts[qid] === opt ? ' sel' : '';
-              html += '<button type="button" class="cg-opt' + sel + '" data-qid="' + esc(qid) + '" data-opt="' + esc(opt) + '">' + esc(opt) + '</button>';
-            }
-            html += '</div>';
-          }
-          html += '</div>';
-        }
-      }
+    var run = (async function () {
+      var t0 = Date.now();
+      var apiKey = await pullKeyFromFirebase();
+      if (!apiKey) throw new Error('Missing Gemini API key');
 
-      if (r.status === 'READY') {
-        html += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.25);"><b>Locked Spec:</b><br>' + esc(r.refined_prompt || '') + '</div>';
-        if (Array.isArray(r.target_ranges) && r.target_ranges.length) {
-          var rngTxt = r.target_ranges.map(function (rg) {
-            return 'L' + rg.start + '-L' + rg.end + (rg.reason ? ' (' + rg.reason + ')' : '');
-          }).join('\n');
-          html += '<div id="cmpGateSlices"><b>Auto-Extracted Exact Slices:</b>\n' + esc(rngTxt) + '</div>';
-        }
-      }
-      html += '</div>';
-    }
+      var src = getRawSource();
+      if (!src) throw new Error('No source loaded');
+      var info = getActiveRepoInfo();
+      var numbered = buildNumberedSource(src, promptText);
+      var domSnap  = collectDomSnapshot();
+      var rtErrs   = collectRuntimeErrors();
 
-    if (state.pinnedNodes.length) {
-      html += '<div class="cg-card"><div class="cg-lbl">Pinned DOM Nodes (' + state.pinnedNodes.length + ')</div>';
-      for (var p = 0; p < state.pinnedNodes.length; p++) {
-        html += '<div style="font-size:11px;margin-bottom:4px;">• <b>' + esc(state.pinnedNodes[p].selector) + '</b> (' + esc(state.pinnedNodes[p].rect) + ')</div>';
-      }
-      html += '</div>';
-    }
+      var sysPrompt = [
+        'You are an Autonomous Silent Neural Prompt & Slice Compiler inside a live single-file web IDE (CMP).',
+        'Your sole job: convert a raw human request (Hindi, Hinglish, English, slang, or shorthand) into a zero-ambiguity, machine-optimal engineering specification AND pinpoint EVERY exact line range in the numbered source file needed to execute the change in ONE SHOT.',
+        'HARD RULES:',
+        '1. NEVER ask questions, NEVER express uncertainty, NEVER stall. Resolve all implicit intent directly using the full source code, live DOM layout, and runtime errors.',
+        '2. In neural_spec, write ultra-dense, crystal-clear technical instructions: exact DOM IDs, exact CSS selectors (explicitly calling out overriding !important rules like SIGPILL if relevant), exact JS function/variable names, exact behavior, and exact edge cases.',
+        '3. In target_ranges, list EVERY line range (using exact L-numbers from NUMBERED SOURCE) that must be edited OR read for exact context (HTML markup + overriding CSS + JS logic + init/storage hooks). Be thorough so the coding AI never needs a second round.',
+        '4. In search_anchors, list 2 to 8 exact unique tokens (IDs, CSS selectors, function names, or exact substrings from the file) that MUST be present in the extracted slices for local verification.',
+        '5. In safety_invariants, list brief concrete constraints to prevent regressions (e.g. preserve existing IDs/listeners, use var in re-executed blocks, keep single-file structure).',
+        '6. Output ONLY valid JSON matching the schema.'
+      ].join('\n');
 
-    elBody.innerHTML = html;
+      var userBlock = [
+        'REPO: ' + info.repo + ' | FILE: ' + info.file + ' (' + numbered.lines.length + ' lines)',
+        rtErrs ? ('\n=== ACTIVE RUNTIME ERRORS ===\n' + rtErrs) : '',
+        domSnap ? ('\n=== LIVE RENDERED DOM ===\n' + domSnap) : '',
+        '\n=== NUMBERED SOURCE CODE ===\n' + numbered.text,
+        '\n=== RAW HUMAN REQUEST ===\n' + promptText
+      ].join('\n');
 
-    var optBtns = elBody.querySelectorAll('.cg-opt');
-    for (var b = 0; b < optBtns.length; b++) {
-      optBtns[b].addEventListener('click', function () {
-        var qid = this.getAttribute('data-qid');
-        var opt = this.getAttribute('data-opt');
-        state.selectedOpts[qid] = opt;
-        renderBody();
-      });
-    }
-  }
-
-  async function callGeminiGate(userTurnText) {
-    var apiKey = (await pullKeyFromFirebase()) || getApiKey();
-    if (!apiKey) {
-      elKeyRow.classList.add('open');
-      renderBody('No Gemini API key found in Firebase or local config.');
-      return;
-    }
-
-    var info = getActiveRepoInfo();
-    var src = getSourceCode();
-    if (!src) {
-      renderBody('No source file loaded yet. Select a repo tab first.');
-      return;
-    }
-
-    state.status = 'THINKING';
-    renderBody();
-
-    var numbered = numberLines(src);
-    var domSnap = collectDomSnapshot();
-    var shotB64 = await capturePreviewShot();
-
-    var sysPrompt = [
-      'You are the Pre-Patch Reasoning Gate inside CMP (a live single-file web app editor).',
-      'Your job is to eliminate ALL ambiguity BEFORE the user sends a patch request to the main coding AI.',
-      'You have the COMPLETE numbered source file, live rendered DOM layout, and any user-pinned elements.',
-      'RULES:',
-      '1. If the user request is ambiguous in ANY way (which element, exact color/size/position, behavior, edge case), set status="CLARIFY" and ask 1 to 3 crisp, short questions with concrete clickable options. Reply in the user language (Hindi/Hinglish/English).',
-      '2. Only set status="READY" (confidence >= 95) when you are 100% certain of the exact change AND you have identified the exact line ranges (start..end) in the numbered source file that must be edited.',
-      '3. When status="READY", write a crystal-clear technical refined_prompt and list EVERY line range in target_ranges (using the exact L-numbers from the source) so the patching AI can patch in ONE SHOT without asking for more code.',
-      '4. Return ONLY valid JSON matching the schema.'
-    ].join('\n');
-
-    var contextBlock =
-      'REPO: ' + info.repo + ' | FILE: ' + info.file + ' (' + numbered.lines.length + ' lines)\n\n' +
-      '=== LIVE DOM SNAPSHOT ===\n' + domSnap + '\n\n' +
-      (state.pinnedNodes.length ? '=== USER-PINNED DOM NODES ===\n' + JSON.stringify(state.pinnedNodes, null, 2) + '\n\n' : '') +
-      '=== NUMBERED SOURCE CODE ===\n' + numbered.text;
-
-    if (userTurnText) {
-      state.history.push({ role: 'user', text: userTurnText });
-    }
-
-    var contents = [];
-    for (var i = 0; i < state.history.length; i++) {
-      var h = state.history[i];
-      var parts = [];
-      if (i === 0) {
-        parts.push({ text: contextBlock + '\n\n=== USER REQUEST ===\n' + h.text });
-        if (shotB64) parts.push({ inlineData: { mimeType: 'image/jpeg', data: shotB64 } });
-      } else {
-        parts.push({ text: h.text });
-      }
-      contents.push({ role: h.role, parts: parts });
-    }
-
-    var bodyObj = {
-      systemInstruction: { parts: [{ text: sysPrompt }] },
-      contents: contents,
-      generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: 4096,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: 'OBJECT',
-          properties: {
-            status: { type: 'STRING', enum: ['CLARIFY', 'READY'] },
-            confidence: { type: 'INTEGER' },
-            summary: { type: 'STRING' },
-            questions: {
-              type: 'ARRAY',
-              items: {
-                type: 'OBJECT',
-                properties: {
-                  id: { type: 'STRING' },
-                  question: { type: 'STRING' },
-                  options: { type: 'ARRAY', items: { type: 'STRING' } }
-                },
-                required: ['id', 'question', 'options']
+      var bodyObj = {
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userBlock }] }],
+        generationConfig: {
+          temperature: 0.15,
+          maxOutputTokens: 4096,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              intent_summary: { type: 'STRING' },
+              neural_spec: { type: 'STRING' },
+              target_ranges: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: {
+                    start: { type: 'INTEGER' },
+                    end: { type: 'INTEGER' },
+                    reason: { type: 'STRING' }
+                  },
+                  required: ['start', 'end']
+                }
+              },
+              search_anchors: {
+                type: 'ARRAY',
+                items: { type: 'STRING' }
+              },
+              safety_invariants: {
+                type: 'ARRAY',
+                items: { type: 'STRING' }
               }
             },
-            refined_prompt: { type: 'STRING' },
-            target_ranges: {
-              type: 'ARRAY',
-              items: {
-                type: 'OBJECT',
-                properties: {
-                  start: { type: 'INTEGER' },
-                  end: { type: 'INTEGER' },
-                  reason: { type: 'STRING' }
-                },
-                required: ['start', 'end']
-              }
+            required: ['intent_summary', 'neural_spec', 'target_ranges']
+          }
+        }
+      };
+
+      var lastErr = '';
+      for (var mIdx = 0; mIdx < MODELS.length; mIdx++) {
+        if (ctrl.signal.aborted) throw new Error('ABORTED');
+        var modelId = MODELS[mIdx];
+        if (!opts.speculative && window.__patchLoop) {
+          window.__patchLoop.set(12 + mIdx * 4, '🧠 Neural compiling (' + modelId + ')…', { phase: 'map' });
+        }
+        try {
+          var resp = await fetch(
+            'https://generativelanguage.googleapis.com/v1beta/models/' + modelId + ':generateContent',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+              body: JSON.stringify(bodyObj),
+              signal: ctrl.signal
             }
-          },
-          required: ['status', 'confidence', 'summary']
+          );
+          if (!resp.ok) {
+            var errTxt = await resp.text();
+            lastErr = modelId + ' HTTP ' + resp.status + ': ' + errTxt.slice(0, 120);
+            if (resp.status === 404 || resp.status === 429 || resp.status >= 500) continue;
+            break;
+          }
+          var data = await resp.json();
+          var cand = data && data.candidates && data.candidates[0];
+          var rawText = '';
+          if (cand && cand.content && Array.isArray(cand.content.parts)) {
+            for (var p = 0; p < cand.content.parts.length; p++) {
+              var part = cand.content.parts[p];
+              if (!part.thought && typeof part.text === 'string') rawText += part.text;
+            }
+          }
+          if (!rawText) {
+            lastErr = modelId + ' empty output';
+            continue;
+          }
+          var parsed = JSON.parse(rawText);
+          var built = assembleOneShotPayload(parsed, numbered.lines, promptText, modelId);
+          var result = {
+            key: cacheKey,
+            prompt: promptText,
+            payload: built.payload,
+            slicesCount: built.slicesCount,
+            summary: String(parsed.intent_summary || '1-Shot Neural Payload ready'),
+            model: modelId,
+            ms: Date.now() - t0
+          };
+          ng.cache = result;
+          return result;
+        } catch (ex) {
+          if (ctrl.signal.aborted || (ex && ex.name === 'AbortError')) throw new Error('ABORTED');
+          lastErr = modelId + ': ' + (ex && ex.message ? ex.message : ex);
         }
       }
-    };
+      throw new Error(lastErr || 'All neural gateway models failed');
+    })();
 
-    var lastErr = '';
-    for (var mIdx = 0; mIdx < MODELS.length; mIdx++) {
-      var modelId = MODELS[mIdx];
-      state.activeModel = modelId;
-      syncButtons();
-      try {
-        var resp = await fetch(
-          'https://generativelanguage.googleapis.com/v1beta/models/' + modelId + ':generateContent',
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-            body: JSON.stringify(bodyObj)
-          }
-        );
-        if (!resp.ok) {
-          var errTxt = await resp.text();
-          lastErr = modelId + ' HTTP ' + resp.status + ': ' + errTxt.slice(0, 160);
-          if (resp.status === 429 || resp.status >= 500 || resp.status === 404) continue;
-          break;
-        }
-        var data = await resp.json();
-        var cand = data && data.candidates && data.candidates[0];
-        var rawText = '';
-        if (cand && cand.content && Array.isArray(cand.content.parts)) {
-          for (var pIdx = 0; pIdx < cand.content.parts.length; pIdx++) {
-            var part = cand.content.parts[pIdx];
-            if (!part.thought && typeof part.text === 'string') rawText += part.text;
-          }
-        }
-        if (!rawText) {
-          lastErr = modelId + ' returned empty output.';
-          continue;
-        }
-        var parsed = JSON.parse(rawText);
-        state.history.push({ role: 'model', text: rawText });
-        state.lastResult = parsed;
-        state.confidence = parsed.confidence || 0;
-        state.selectedOpts = {};
+    ng.inflightPromise = run;
+    refreshBtnVisual();
 
-        if (parsed.status === 'READY') {
-          state.status = 'READY';
-          state.compiledPayload = buildOneShotPayload(parsed);
-          await copyPayloadText(state.compiledPayload);
-        } else {
-          state.status = 'CLARIFY';
-          state.compiledPayload = '';
-        }
-        renderBody();
-        return;
-      } catch (ex) {
-        lastErr = modelId + ' error: ' + ex.message;
-      }
-    }
-
-    state.status = 'LOCKED';
-    renderBody('All fallback models failed. Last error: ' + lastErr);
-  }
-
-  function stopPickMode() {
-    state.picking = false;
-    pickBanner.classList.remove('open');
     try {
-      var prev = document.getElementById('preview');
-      if (prev && prev.contentDocument) {
-        var doc = prev.contentDocument;
-        if (doc.__cgCleanup) { doc.__cgCleanup(); delete doc.__cgCleanup; }
+      return await run;
+    } finally {
+      if (ng.inflightPromise === run) {
+        ng.inflightPromise = null;
+        ng.inflightKey = '';
       }
-    } catch (e) {}
-    overlay.classList.add('open');
-    renderBody();
+      refreshBtnVisual();
+    }
   }
 
-  function startPickMode() {
-    var prev = document.getElementById('preview');
-    if (!prev || !prev.contentDocument || !prev.contentDocument.body) {
-      renderBody('Preview iframe is not accessible for picking.');
-      return;
-    }
-    var doc = prev.contentDocument;
-    state.picking = true;
-    overlay.classList.remove('open');
-    pickBanner.classList.add('open');
+  async function deliverCompiledPayload(result, rawPrompt) {
+    var payload = result.payload;
+    try { window.isInternalCopy = true; } catch (e) {}
+    try { window.lastClip = payload; } catch (e) {}
 
-    var hovered = null;
-    var oldOutline = '';
-    function onOver(e) {
-      if (hovered) hovered.style.outline = oldOutline;
-      hovered = e.target;
-      oldOutline = hovered.style.outline || '';
-      hovered.style.outline = '2px solid #00f58a';
+    var sent = (typeof window.__extSend === 'function') ? window.__extSend(payload) : false;
+    var copied = false;
+    try {
+      if (typeof window.__copyText === 'function') {
+        await window.__copyText(payload);
+        copied = true;
+      } else if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(payload);
+        copied = true;
+      }
+    } catch (eCopy) {
+      if (!sent && typeof window.__extCopy === 'function') {
+        copied = !!window.__extCopy(payload);
+      }
     }
-    function onClick(e) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (hovered) hovered.style.outline = oldOutline;
-      state.pinnedNodes.push(describeNode(e.target, doc));
-      stopPickMode();
+
+    if (!sent && !copied) throw new Error('Clipboard copy blocked');
+
+    window._payloadSeq = (window._payloadSeq || 0) + 1;
+    setTimeout(function () { try { window.isInternalCopy = false; } catch (e) {} }, 1500);
+    if (typeof window.__apMarkSeen === 'function') window.__apMarkSeen(payload);
+    if (window.__patchLoop) {
+      window.__patchLoop.start(30, '⚡ 1-Shot Neural Payload ' + (sent ? 'sent' : 'copied') + ' (' + result.slicesCount + ' slice' + (result.slicesCount === 1 ? '' : 's') + ') — awaiting patch…', { phase: 'code' });
     }
-    doc.addEventListener('mouseover', onOver, true);
-    doc.addEventListener('click', onClick, true);
-    doc.__cgCleanup = function () {
-      if (hovered) hovered.style.outline = oldOutline;
-      doc.removeEventListener('mouseover', onOver, true);
-      doc.removeEventListener('click', onClick, true);
-    };
+    if (typeof window._autoArm === 'function') window._autoArm(rawPrompt);
+
+    var stLeft = document.getElementById('statusLeft');
+    if (stLeft) stLeft.textContent = '⚡ 1-Shot Neural (' + result.model + ') — ' + result.summary;
+    if (typeof window.toast === 'function') {
+      window.toast('⚡ 1-SHOT READY (' + result.slicesCount + ' slice' + (result.slicesCount === 1 ? '' : 's') + ') — ' + result.summary, 2800);
+    }
   }
 
-  btnPick.addEventListener('click', startPickMode);
-  btnCancelPick.addEventListener('click', stopPickMode);
-  btnShot.addEventListener('click', function () { state.includeShot = !state.includeShot; syncButtons(); });
-  btnKey.addEventListener('click', function () {
-    elKeyInput.value = getApiKey();
-    elKeyRow.classList.toggle('open');
-  });
-  btnSaveKey.addEventListener('click', async function () {
-    var ok = await saveKeyToFirebase(elKeyInput.value);
-    elKeyRow.classList.remove('open');
-    renderBody(ok ? null : 'Saved locally; Firebase RTDB write was skipped/rejected (check rules).');
-  });
-  btnBypass.addEventListener('click', function () {
-    setBypass(!isBypass());
-    syncButtons();
-  });
-  btnClose.addEventListener('click', function () {
-    overlay.classList.remove('open');
-  });
-  btnCopyReady.addEventListener('click', async function () {
-    if (!state.compiledPayload) return;
-    await copyPayloadText(state.compiledPayload);
-    btnCopyReady.textContent = 'Copied!';
-    setTimeout(function () { btnCopyReady.textContent = 'Copy 1-Shot'; }, 1200);
-    overlay.classList.remove('open');
-  });
-
-  function submitClarification() {
-    var parts = [];
-    var keys = Object.keys(state.selectedOpts);
-    for (var i = 0; i < keys.length; i++) {
-      parts.push(keys[i] + ': ' + state.selectedOpts[keys[i]]);
+  function triggerNativeFallback(payloadBtn, reason) {
+    if (typeof window.toast === 'function' && reason) {
+      window.toast('⚠️ Neural Gateway fallback to V5 (' + reason + ')', 3200);
     }
-    var typed = (elReply.value || '').trim();
-    if (typed) parts.push(typed);
-    if (!parts.length) return;
-    elReply.value = '';
-    callGeminiGate(parts.join(' | '));
+    ng.passThroughOnce = true;
+    try { payloadBtn.click(); } finally { ng.passThroughOnce = false; }
   }
-  btnSend.addEventListener('click', submitClarification);
-  elReply.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); submitClarification(); }
-  });
 
-  function openGateForCurrentPrompt() {
+  function scheduleSpeculativeWarmup() {
+    clearTimeout(ng.debounceTimer);
+    if (isBypass()) { refreshBtnVisual(); return; }
     var inp = document.getElementById('aiInstruction');
-    var promptText = inp ? (inp.value || '').trim() : '';
-    if (!promptText) {
-      overlay.classList.add('open');
-      renderBody('Type your prompt in the bottom bar first.');
+    var txt = inp ? (inp.value || '').trim() : '';
+
+    if (ng.abortCtrl && ng.inflightKey !== buildCacheKey(txt)) {
+      try { ng.abortCtrl.abort(); } catch (e) {}
+      ng.abortCtrl = null;
+    }
+    if (!txt || txt.length < MIN_WARM_CHARS || shouldBypassPrompt(txt) || !getRawSource()) {
+      refreshBtnVisual();
       return;
     }
-    if (state.status === 'READY' && state.prompt === promptText && state.compiledPayload) {
-      copyPayloadText(state.compiledPayload);
-      overlay.classList.add('open');
-      renderBody();
+    if (ng.cache && ng.cache.key === buildCacheKey(txt)) {
+      refreshBtnVisual();
       return;
     }
-    state.prompt = promptText;
-    state.status = 'LOCKED';
-    state.confidence = 0;
-    state.history = [];
-    state.lastResult = null;
-    state.compiledPayload = '';
-    state.selectedOpts = {};
-    overlay.classList.add('open');
-    callGeminiGate(promptText);
+    refreshBtnVisual();
+    ng.debounceTimer = setTimeout(function () {
+      var curInp = document.getElementById('aiInstruction');
+      var curTxt = curInp ? (curInp.value || '').trim() : '';
+      if (!curTxt || curTxt.length < MIN_WARM_CHARS || shouldBypassPrompt(curTxt) || isBypass() || !getRawSource()) return;
+      compileNeuralPayload(curTxt, { speculative: true }).catch(function () {});
+    }, DEBOUNCE_MS);
   }
 
-  function attachInterceptors() {
-    var payloadBtn = document.getElementById('payloadBtn');
-    var aiInput = document.getElementById('aiInstruction');
+  async function handlePayloadClick(e, payloadBtn) {
+    if (ng.passThroughOnce || isBypass() || e.shiftKey) return;
+    var inp = document.getElementById('aiInstruction');
+    var rawPrompt = inp ? (inp.value || '').trim() : '';
+    if (!rawPrompt || shouldBypassPrompt(rawPrompt) || !getRawSource()) return;
 
-    if (payloadBtn && !payloadBtn.__cgHooked) {
-      payloadBtn.__cgHooked = true;
-      payloadBtn.addEventListener('click', function (e) {
-        if (isBypass()) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        openGateForCurrentPrompt();
-      }, true);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    clearTimeout(ng.debounceTimer);
+
+    if (ng.busyClick) return;
+    ng.busyClick = true;
+    refreshBtnVisual();
+
+    try {
+      var cacheKey = buildCacheKey(rawPrompt);
+      var isHot = !!(ng.cache && ng.cache.key === cacheKey);
+      if (!isHot) {
+        setBtnState('ng-working', '🧠 Compiling 1-Shot Neural Payload…');
+        if (window.__patchLoop) window.__patchLoop.start(10, '🧠 Neural compiling prompt + exact slices…', { phase: 'map' });
+      }
+      var result = await compileNeuralPayload(rawPrompt, { speculative: false });
+      await deliverCompiledPayload(result, rawPrompt);
+    } catch (err) {
+      var msg = (err && err.message) ? err.message : String(err);
+      if (msg !== 'ABORTED') {
+        triggerNativeFallback(payloadBtn, msg.slice(0, 70));
+      }
+    } finally {
+      ng.busyClick = false;
+      refreshBtnVisual();
     }
+  }
 
-    if (aiInput && !aiInput.__cgHooked) {
-      aiInput.__cgHooked = true;
-      aiInput.addEventListener('input', function () {
-        if (state.prompt !== (aiInput.value || '').trim()) {
-          state.status = 'LOCKED';
-          state.compiledPayload = '';
-          syncButtons();
+  function attachSilentGateway() {
+    var payloadBtn = document.getElementById('payloadBtn');
+    var aiInput    = document.getElementById('aiInstruction');
+
+    if (payloadBtn && !payloadBtn.__ngHooked) {
+      payloadBtn.__ngHooked = true;
+      payloadBtn.addEventListener('click', function (e) {
+        handlePayloadClick(e, payloadBtn);
+      }, true);
+
+      payloadBtn.addEventListener('contextmenu', async function (e) {
+        e.preventDefault();
+        if (e.altKey) {
+          var nextKey = window.prompt('Update Gemini API Key (saved locally + Firebase):', readLocalKey() || ng.key || '');
+          if (nextKey && nextKey.trim()) {
+            var ok = await saveKeyToFirebase(nextKey.trim());
+            if (typeof window.toast === 'function') window.toast(ok ? '🔑 Gemini key saved + synced to Firebase' : '🔑 Gemini key saved locally', 3000);
+          }
+          return;
+        }
+        var nextBypass = !isBypass();
+        setBypass(nextBypass);
+        refreshBtnVisual();
+        if (typeof window.toast === 'function') {
+          window.toast(nextBypass ? '⚡ Silent Neural Gateway OFF (Native V5 mode)' : '🧠 Silent Neural Gateway ON (Auto 1-Shot)', 2600);
         }
       });
     }
-    syncButtons();
+
+    if (aiInput && !aiInput.__ngHooked) {
+      aiInput.__ngHooked = true;
+      aiInput.addEventListener('input', scheduleSpeculativeWarmup);
+    }
+
+    refreshBtnVisual();
   }
 
-  // Always pull from Firebase on load
-  pullKeyFromFirebase().then(function () {
-    updateMeta();
-  });
+  window.__neuralGateway = {
+    status: function () {
+      return {
+        enabled: !isBypass(),
+        fbSynced: ng.fbSynced,
+        cached: ng.cache ? { model: ng.cache.model, slices: ng.cache.slicesCount, ms: ng.cache.ms, summary: ng.cache.summary } : null
+      };
+    },
+    clearCache: function () { ng.cache = null; refreshBtnVisual(); }
+  };
 
+  pullKeyFromFirebase().then(refreshBtnVisual);
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', attachInterceptors);
+    document.addEventListener('DOMContentLoaded', attachSilentGateway);
   } else {
-    attachInterceptors();
+    attachSilentGateway();
   }
-  setTimeout(attachInterceptors, 800);
+  setTimeout(attachSilentGateway, 600);
 })();
 </script>
 <!-- CMP_GATE_SCRIPT_END -->
