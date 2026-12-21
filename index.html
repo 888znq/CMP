@@ -7290,7 +7290,9 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
     if (!cleaned) return [];
 
+    // Every file header starts a new edit, even if the AI forgot the block separator before it.
     var units = cleaned
+      .replace(/^[ \t]*={2,}[ \t]*(?:FILE|CREATE|DELETE)[ \t]*:[^\n]*={2,}[ \t]*$/gim, function (h) { return TOK_BLOCK + '\n' + h; })
       .split(/^[ \t]*={3}\s*BLOCK[^=\n]*={3}[ \t]*$/im)
       .map(function (u) { return u.trim(); })
       .filter(Boolean);
@@ -7342,6 +7344,12 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       var newPart = remainder.slice(sIdx + m[0].length).replace(/^\n/, '');
       if (newPart.endsWith('\n') && !remainder.slice(sIdx + m[0].length).endsWith('\n\n')) {
         newPart = newPart.replace(/\n$/, '');
+      }
+
+      // A second split marker means two edits ran together: reject instead of writing the marker into the file.
+      if (/^[ \t]*={3}\s*SPLIT\s*={3}[ \t]*$/im.test(newPart)) {
+        blocks.push({ malformed: true, file: filePath, reason: 'Block ' + (uIdx + 1) + '/' + units.length + ' (' + filePath + ') has two split markers. A block separator is missing between edits.' });
+        continue;
       }
 
       if (!isSafeRepoPath(filePath)) {
