@@ -877,6 +877,47 @@ html.in-pv #patchLoopWrap { display: none !important; }
 #patchLoopWrap.pl-err #patchLoopFill { animation: none !important; background: #ef4444 !important; box-shadow: 0 0 12px rgba(239,68,68,0.95) !important; }
 @keyframes plPulse { from { opacity: .68; } to { opacity: 1; } }
 </style>
+
+<!-- CMP_GATE_STYLE_START -->
+<style id="cmp-gate-style">
+#payloadBtn.gate-locked{background:#ff2e5b !important;color:#ffffff !important;border:1px solid #ffffff !important;}
+#payloadBtn.gate-ready{background:#00f58a !important;color:#000000 !important;border:1px solid #ffffff !important;}
+#cmpGateOverlay{position:fixed;inset:0;z-index:99990;background:rgba(0,0,0,0.82);display:none;align-items:center;justify-content:center;padding:14px;font-family:ui-monospace,Consolas,system-ui,sans-serif;}
+#cmpGateOverlay.open{display:flex;}
+#cmpGateBox{width:min(760px,96vw);max-height:88vh;background:#000432;color:#ffffff;border:2px solid #ffffff;display:flex;flex-direction:column;overflow:hidden;}
+#cmpGateHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:#000000;border-bottom:1px solid #ffffff;font-size:12px;}
+#cmpGateTitle{font-weight:700;letter-spacing:0.04em;display:flex;align-items:center;gap:8px;}
+#cmpGateModelTag{font-size:11px;padding:2px 6px;border:1px solid #ffffff;background:#000432;color:#00f58a;}
+#cmpGateHeadBtns{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.cg-btn{background:#000000;color:#ffffff;border:1px solid #ffffff;padding:4px 9px;font:600 11px ui-monospace,Consolas,sans-serif;cursor:pointer;text-transform:uppercase;}
+.cg-btn:hover{background:#ffffff;color:#000000;}
+.cg-btn.ok{background:#00f58a;color:#000000;border-color:#00f58a;}
+.cg-btn.warn{background:#ffd600;color:#000000;border-color:#ffd600;}
+.cg-btn.danger{background:#ff2e5b;color:#ffffff;border-color:#ff2e5b;}
+.cg-btn:disabled{opacity:0.45;cursor:not-allowed;}
+#cmpGateMeta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 12px;background:#000000;border-bottom:1px solid rgba(255,255,255,0.35);font-size:11px;color:#b8c0d9;}
+#cmpGateMeta b{color:#ffffff;}
+#cmpGateKeyRow{display:none;align-items:center;gap:8px;padding:8px 12px;background:#000000;border-bottom:1px solid #ffffff;}
+#cmpGateKeyRow.open{display:flex;}
+#cmpGateKeyInput{flex:1;background:#000432;color:#ffffff;border:1px solid #ffffff;padding:5px 8px;font:12px ui-monospace,Consolas,sans-serif;}
+#cmpGateBody{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px;font-size:12px;line-height:1.45;}
+.cg-card{border:1px solid #ffffff;background:#000000;padding:10px;}
+.cg-card.ready{border-color:#00f58a;}
+.cg-card.clarify{border-color:#ffd600;}
+.cg-card.err{border-color:#ff2e5b;}
+.cg-lbl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#b8c0d9;margin-bottom:5px;}
+.cg-q{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.22);}
+.cg-q-txt{font-weight:700;margin-bottom:6px;color:#ffffff;}
+.cg-opts{display:flex;flex-wrap:wrap;gap:6px;}
+.cg-opt{background:#000432;color:#ffffff;border:1px solid #ffffff;padding:4px 8px;font:11px ui-monospace,Consolas,sans-serif;cursor:pointer;}
+.cg-opt.sel{background:#00f58a;color:#000000;border-color:#00f58a;font-weight:700;}
+#cmpGateSlices{font-size:11px;color:#00f58a;white-space:pre-wrap;margin-top:6px;}
+#cmpGateFoot{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#000000;border-top:1px solid #ffffff;}
+#cmpGateReply{flex:1;background:#000432;color:#ffffff;border:1px solid #ffffff;padding:7px 9px;font:12px ui-monospace,Consolas,sans-serif;}
+#cmpGatePickBanner{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:99995;background:#000000;color:#00f58a;border:2px solid #00f58a;padding:6px 14px;font:700 12px ui-monospace,Consolas,sans-serif;display:none;align-items:center;gap:12px;}
+#cmpGatePickBanner.open{display:flex;}
+</style>
+<!-- CMP_GATE_STYLE_END -->
 </head>
 <body class="compact-layout">
 <script>(function () { try { var par = window.parent; if (par !== window && par.document) { var pv = par.document.getElementById('preview'); if (pv && pv.contentWindow === window) { window.stop(); } } } catch (e) {} })();</script>
@@ -5793,5 +5834,729 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       });
     }
 </script>
+
+<!-- CMP_GATE_SCRIPT_START -->
+<script id="cmp-gate-script">
+(function () {
+  'use strict';
+
+  var KEY_STORAGE = 'aicompiler_gate_key';
+  var BYPASS_STORAGE = 'aicompiler_gate_bypass';
+  var MODELS = ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash'];
+
+  // Capture #gate_key=... from URL hash once, save locally, and wipe hash cleanly
+  (function captureHashKey() {
+    try {
+      var h = window.location.hash || '';
+      var m = h.match(/gate_key=([^&]+)/);
+      if (m && m[1]) {
+        localStorage.setItem(KEY_STORAGE, decodeURIComponent(m[1]).trim());
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    } catch (e) {}
+  })();
+
+  var state = {
+    prompt: '',
+    status: 'LOCKED',
+    confidence: 0,
+    activeModel: MODELS[0],
+    history: [],
+    pinnedNodes: [],
+    lastResult: null,
+    compiledPayload: '',
+    selectedOpts: {},
+    picking: false,
+    includeShot: false
+  };
+
+  function getApiKey() {
+    try { return (localStorage.getItem(KEY_STORAGE) || '').trim(); } catch (e) { return ''; }
+  }
+  function setApiKey(k) {
+    try { localStorage.setItem(KEY_STORAGE, (k || '').trim()); } catch (e) {}
+  }
+  function isBypass() {
+    try { return localStorage.getItem(BYPASS_STORAGE) === '1'; } catch (e) { return false; }
+  }
+  function setBypass(v) {
+    try { localStorage.setItem(BYPASS_STORAGE, v ? '1' : '0'); } catch (e) {}
+  }
+
+  function getActiveRepoInfo() {
+    var repo = 'unknown';
+    var file = 'index.html';
+    try {
+      var activeBtn = document.querySelector('#repoBar .repo-btn.active');
+      if (activeBtn) repo = (activeBtn.dataset && activeBtn.dataset.repo) || activeBtn.title || activeBtn.textContent.trim();
+      var fp = document.getElementById('ghFilePath');
+      if (fp && fp.value && fp.value.trim()) file = fp.value.trim();
+      if (window.__v5Ctx) {
+        if (window.__v5Ctx.repo) repo = window.__v5Ctx.repo;
+        if (window.__v5Ctx.file) file = window.__v5Ctx.file;
+      }
+    } catch (e) {}
+    return { repo: repo, file: file };
+  }
+
+  function getSourceCode() {
+    try {
+      if (window.__v5Ctx) {
+        if (typeof window.__v5Ctx.getSource === 'function') {
+          var s = window.__v5Ctx.getSource();
+          if (s && s.length > 20) return s;
+        }
+        if (typeof window.__v5Ctx.source === 'string' && window.__v5Ctx.source.length > 20) return window.__v5Ctx.source;
+      }
+      var cv = document.getElementById('codeView');
+      if (cv) {
+        var val = (typeof cv.value === 'string' && cv.value.length > 20) ? cv.value : (cv.textContent || '');
+        if (val.length > 20) return val;
+      }
+      var prev = document.getElementById('preview');
+      if (prev && prev.srcdoc && prev.srcdoc.length > 20) return prev.srcdoc;
+    } catch (e) {}
+    return '';
+  }
+
+  function numberLines(src) {
+    var lines = src.split(/\r?\n/);
+    var out = new Array(lines.length);
+    for (var i = 0; i < lines.length; i++) out[i] = 'L' + (i + 1) + ': ' + lines[i];
+    return { text: out.join('\n'), lines: lines };
+  }
+
+  function collectDomSnapshot() {
+    var prev = document.getElementById('preview');
+    if (!prev) return '(preview iframe not found)';
+    try {
+      var doc = prev.contentDocument;
+      if (!doc || !doc.body) return '(preview document empty)';
+      var vw = prev.clientWidth || 0;
+      var vh = prev.clientHeight || 0;
+      var els = doc.body.querySelectorAll('*');
+      var rows = ['VIEWPORT: ' + vw + 'x' + vh + ' | ELEMENTS: ' + els.length];
+      var count = 0;
+      for (var i = 0; i < els.length && count < 120; i++) {
+        var el = els[i];
+        var tag = el.tagName.toLowerCase();
+        if (tag === 'script' || tag === 'style' || tag === 'svg' || tag === 'path' || tag === 'link' || tag === 'meta') continue;
+        var cs = doc.defaultView ? doc.defaultView.getComputedStyle(el) : null;
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+        var r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) continue;
+        var id = el.id ? '#' + el.id : '';
+        var cls = (typeof el.className === 'string' && el.className.trim()) ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
+        var txt = (el.childNodes.length === 1 && el.childNodes[0].nodeType === 3) ? el.textContent.trim().slice(0, 40) : '';
+        var bg = cs ? cs.backgroundColor : '';
+        var col = cs ? cs.color : '';
+        rows.push(
+          '  ' + tag + id + cls +
+          (txt ? ' "' + txt.replace(/"/g, "'") + '"' : '') +
+          ' (' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ')' +
+          (bg && bg !== 'rgba(0, 0, 0, 0)' ? ' bg=' + bg : '') +
+          (col ? ' col=' + col : '')
+        );
+        count++;
+      }
+      return rows.join('\n');
+    } catch (e) {
+      return '(DOM snapshot unavailable: ' + e.message + ')';
+    }
+  }
+
+  async function capturePreviewShot() {
+    if (!state.includeShot) return null;
+    try {
+      var prev = document.getElementById('preview');
+      if (!prev || !prev.contentDocument || !prev.contentDocument.body) return null;
+      if (typeof window.html2canvas !== 'function' && typeof window.loadH2C === 'function') {
+        await window.loadH2C();
+      }
+      if (typeof window.html2canvas !== 'function') return null;
+      var canvas = await window.html2canvas(prev.contentDocument.body, {
+        scale: 0.65,
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#000000'
+      });
+      var dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+      return dataUrl.split(',')[1] || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function describeNode(el, doc) {
+    var tag = el.tagName.toLowerCase();
+    var id = el.id ? '#' + el.id : '';
+    var cls = (typeof el.className === 'string' && el.className.trim()) ? '.' + el.className.trim().split(/\s+/).join('.') : '';
+    var r = el.getBoundingClientRect();
+    var cs = doc.defaultView ? doc.defaultView.getComputedStyle(el) : null;
+    return {
+      selector: tag + id + cls,
+      rect: Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height),
+      styles: cs ? ('display:' + cs.display + '; pos:' + cs.position + '; bg:' + cs.backgroundColor + '; color:' + cs.color + '; font:' + cs.fontSize) : '',
+      outerSnippet: (el.outerHTML || '').slice(0, 320)
+    };
+  }
+
+  var overlay = document.createElement('div');
+  overlay.id = 'cmpGateOverlay';
+  overlay.innerHTML =
+    '<div id="cmpGateBox">' +
+      '<div id="cmpGateHead">' +
+        '<div id="cmpGateTitle"><span>CMP ONE-SHOT GATE</span><span id="cmpGateModelTag">gemini-4-helium</span></div>' +
+        '<div id="cmpGateHeadBtns">' +
+          '<button id="cgPickBtn" class="cg-btn" type="button" title="Click an element in preview to pin its DOM/CSS">Pick DOM</button>' +
+          '<button id="cgShotBtn" class="cg-btn" type="button" title="Attach preview screenshot to Gemini">Shot: OFF</button>' +
+          '<button id="cgKeyBtn" class="cg-btn" type="button">Key</button>' +
+          '<button id="cgBypassBtn" class="cg-btn" type="button" title="Switch between One-Shot Gate and raw V5 hop">Gate: ON</button>' +
+          '<button id="cgCloseBtn" class="cg-btn danger" type="button">X</button>' +
+        '</div>' +
+      '</div>' +
+      '<div id="cmpGateKeyRow">' +
+        '<span style="font-size:11px;font-weight:700;">GEMINI KEY:</span>' +
+        '<input id="cmpGateKeyInput" type="password" placeholder="AIzaSy...">' +
+        '<button id="cgSaveKeyBtn" class="cg-btn ok" type="button">Save</button>' +
+      '</div>' +
+      '<div id="cmpGateMeta"></div>' +
+      '<div id="cmpGateBody"></div>' +
+      '<div id="cmpGateFoot">' +
+        '<input id="cmpGateReply" type="text" placeholder="Answer in Hindi/English or refine intent...">' +
+        '<button id="cgSendBtn" class="cg-btn warn" type="button">Confirm</button>' +
+        '<button id="cgCopyReadyBtn" class="cg-btn ok" type="button" disabled>Copy 1-Shot</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(overlay);
+
+  var pickBanner = document.createElement('div');
+  pickBanner.id = 'cmpGatePickBanner';
+  pickBanner.innerHTML = '<span>PICK MODE: Click any element in preview</span><button id="cgCancelPickBtn" class="cg-btn danger" type="button">Cancel</button>';
+  document.body.appendChild(pickBanner);
+
+  var elModelTag   = document.getElementById('cmpGateModelTag');
+  var elMeta       = document.getElementById('cmpGateMeta');
+  var elBody       = document.getElementById('cmpGateBody');
+  var elKeyRow     = document.getElementById('cmpGateKeyRow');
+  var elKeyInput   = document.getElementById('cmpGateKeyInput');
+  var elReply      = document.getElementById('cmpGateReply');
+  var btnPick      = document.getElementById('cgPickBtn');
+  var btnShot      = document.getElementById('cgShotBtn');
+  var btnKey       = document.getElementById('cgKeyBtn');
+  var btnBypass    = document.getElementById('cgBypassBtn');
+  var btnClose     = document.getElementById('cgCloseBtn');
+  var btnSaveKey   = document.getElementById('cgSaveKeyBtn');
+  var btnSend      = document.getElementById('cgSendBtn');
+  var btnCopyReady = document.getElementById('cgCopyReadyBtn');
+  var btnCancelPick= document.getElementById('cgCancelPickBtn');
+
+  function syncButtons() {
+    var payloadBtn = document.getElementById('payloadBtn');
+    var bypass = isBypass();
+    btnBypass.textContent = bypass ? 'Gate: OFF' : 'Gate: ON';
+    btnBypass.className = 'cg-btn ' + (bypass ? 'danger' : 'ok');
+    btnShot.textContent = state.includeShot ? 'Shot: ON' : 'Shot: OFF';
+    btnShot.className = 'cg-btn ' + (state.includeShot ? 'ok' : '');
+    elModelTag.textContent = state.activeModel;
+    btnCopyReady.disabled = (state.status !== 'READY' || !state.compiledPayload);
+
+    if (payloadBtn) {
+      payloadBtn.classList.remove('gate-locked', 'gate-ready');
+      if (!bypass) {
+        if (state.status === 'READY' && state.compiledPayload) {
+          payloadBtn.classList.add('gate-ready');
+          payloadBtn.title = 'Gate READY — click to copy One-Shot Zero-Hop Payload';
+        } else {
+          payloadBtn.classList.add('gate-locked');
+          payloadBtn.title = 'Gate LOCKED — click to validate & compile One-Shot Payload with Gemini';
+        }
+      }
+    }
+  }
+
+  function updateMeta() {
+    var info = getActiveRepoInfo();
+    var src = getSourceCode();
+    var lines = src ? src.split(/\r?\n/).length : 0;
+    elMeta.innerHTML =
+      '<span>REPO: <b>' + esc(info.repo) + '</b></span>' +
+      '<span>FILE: <b>' + esc(info.file) + ' (' + lines + 'L)</b></span>' +
+      '<span>PINNED DOM: <b>' + state.pinnedNodes.length + '</b></span>' +
+      '<span>STATUS: <b>' + esc(state.status) + (state.confidence ? ' (' + state.confidence + '%)' : '') + '</b></span>';
+  }
+
+  function esc(s) {
+    return String(s || '').replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
+  }
+
+  function copyPayloadText(text) {
+    if (typeof window.__copyText === 'function') {
+      try { window.__copyText(text); return Promise.resolve(true); } catch (e) {}
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () { return fallbackCopy(text); });
+    }
+    return Promise.resolve(fallbackCopy(text));
+  }
+
+  function fallbackCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function buildOneShotPayload(res) {
+    var info = getActiveRepoInfo();
+    var src = getSourceCode();
+    var lines = src.split(/\r?\n/);
+    var ranges = Array.isArray(res.target_ranges) ? res.target_ranges : [];
+
+    var norm = [];
+    for (var i = 0; i < ranges.length; i++) {
+      var s = Math.max(1, (parseInt(ranges[i].start, 10) || 1) - 4);
+      var e = Math.min(lines.length, (parseInt(ranges[i].end, 10) || s) + 4);
+      if (e < s) { var tmp = s; s = e; e = tmp; }
+      norm.push({ start: s, end: e, reason: ranges[i].reason || '' });
+    }
+    norm.sort(function (a, b) { return a.start - b.start; });
+    var merged = [];
+    for (var j = 0; j < norm.length; j++) {
+      var cur = norm[j];
+      if (!merged.length || cur.start > merged[merged.length - 1].end + 2) {
+        merged.push(cur);
+      } else {
+        merged[merged.length - 1].end = Math.max(merged[merged.length - 1].end, cur.end);
+        if (cur.reason) merged[merged.length - 1].reason += '; ' + cur.reason;
+      }
+    }
+
+    var sliceBlocks = [];
+    for (var k = 0; k < merged.length; k++) {
+      var rg = merged[k];
+      var snippet = lines.slice(rg.start - 1, rg.end).join('\n');
+      sliceBlocks.push(
+        '==== SLICE: ' + info.file + ' (L' + rg.start + '-L' + rg.end + ' / ' + lines.length + 'L)' +
+        (rg.reason ? ' — ' + rg.reason : '') + ' ====\n' + snippet
+      );
+    }
+
+    var pinnedTxt = '';
+    if (state.pinnedNodes.length) {
+      pinnedTxt = '\n=== PINNED DOM ELEMENTS ===\n' + state.pinnedNodes.map(function (n, idx) {
+        return '#' + (idx + 1) + ' ' + n.selector + ' (' + n.rect + ') [' + n.styles + ']\n  ' + n.outerSnippet;
+      }).join('\n') + '\n';
+    }
+
+    return [
+      'PATCHING SESSION (ONE-SHOT ZERO-HOP v6) — Repo: ' + info.repo + ' | File: ' + info.file + ' (' + lines.length + ' lines).',
+      'PRE-VALIDATED BY: ' + state.activeModel + ' (Confidence: ' + (res.confidence || 100) + '%)',
+      'RULE: All exact OLD code slices required for this edit are ALREADY attached below. Do NOT emit ===PULL=== unless a critical line is genuinely missing.',
+      '',
+      '=== LOCKED SPECIFICATION ===',
+      res.refined_prompt || state.prompt,
+      pinnedTxt,
+      '=== EXACT SOURCE SLICES (USE THESE VERBATIM FOR OLD LINES) ===',
+      sliceBlocks.length ? sliceBlocks.join('\n\n') : '(No slice ranges returned — emit ===PULL=== if needed)',
+      '',
+      '=== STRICT PATCH FORMAT ===',
+      'Output the ENTIRE patch inside ONE fenced code block (minimal 2-4 unique OLD context lines):',
+      '==== FILE: ' + info.file + ' ====',
+      '<exact unique OLD lines>',
+      '===SPLIT===',
+      '<NEW lines>',
+      '(Separate multiple edits with ===BLOCK=== on its own line; use var instead of const/let inside re-executed blocks.)',
+      'Immediately after the closing triple-backtick fence, output ONLY the single line ===END_PATCH===.'
+    ].join('\n');
+  }
+
+  function renderBody(errMsg) {
+    updateMeta();
+    syncButtons();
+    var html = '';
+
+    if (errMsg) {
+      html += '<div class="cg-card err"><div class="cg-lbl">Gate Error</div><div>' + esc(errMsg) + '</div></div>';
+    }
+    if (state.status === 'THINKING') {
+      html += '<div class="cg-card"><div class="cg-lbl">Analyzing Source + DOM</div><div>Calling <b>' + esc(state.activeModel) + '</b> with full repo context...</div></div>';
+    }
+    if (state.lastResult) {
+      var r = state.lastResult;
+      var cls = r.status === 'READY' ? 'ready' : 'clarify';
+      html += '<div class="cg-card ' + cls + '">';
+      html += '<div class="cg-lbl">' + (r.status === 'READY' ? 'UNLOCKED — 100% CLEAR (ONE-SHOT READY)' : 'CLARIFICATION NEEDED (PAYLOAD LOCKED)') + ' · ' + (r.confidence || 0) + '%</div>';
+      html += '<div><b>Understanding:</b> ' + esc(r.summary || '') + '</div>';
+
+      if (r.status === 'CLARIFY' && Array.isArray(r.questions) && r.questions.length) {
+        for (var i = 0; i < r.questions.length; i++) {
+          var q = r.questions[i];
+          var qid = q.id || ('q' + i);
+          html += '<div class="cg-q"><div class="cg-q-txt">' + (i + 1) + '. ' + esc(q.question) + '</div>';
+          if (Array.isArray(q.options) && q.options.length) {
+            html += '<div class="cg-opts">';
+            for (var j = 0; j < q.options.length; j++) {
+              var opt = String(q.options[j]);
+              var sel = state.selectedOpts[qid] === opt ? ' sel' : '';
+              html += '<button type="button" class="cg-opt' + sel + '" data-qid="' + esc(qid) + '" data-opt="' + esc(opt) + '">' + esc(opt) + '</button>';
+            }
+            html += '</div>';
+          }
+          html += '</div>';
+        }
+      }
+
+      if (r.status === 'READY') {
+        html += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.25);"><b>Locked Spec:</b><br>' + esc(r.refined_prompt || '') + '</div>';
+        if (Array.isArray(r.target_ranges) && r.target_ranges.length) {
+          var rngTxt = r.target_ranges.map(function (rg) {
+            return 'L' + rg.start + '-L' + rg.end + (rg.reason ? ' (' + rg.reason + ')' : '');
+          }).join('\n');
+          html += '<div id="cmpGateSlices"><b>Auto-Extracted Exact Slices:</b>\n' + esc(rngTxt) + '</div>';
+        }
+      }
+      html += '</div>';
+    }
+
+    if (state.pinnedNodes.length) {
+      html += '<div class="cg-card"><div class="cg-lbl">Pinned DOM Nodes (' + state.pinnedNodes.length + ')</div>';
+      for (var p = 0; p < state.pinnedNodes.length; p++) {
+        html += '<div style="font-size:11px;margin-bottom:4px;">• <b>' + esc(state.pinnedNodes[p].selector) + '</b> (' + esc(state.pinnedNodes[p].rect) + ')</div>';
+      }
+      html += '</div>';
+    }
+
+    elBody.innerHTML = html;
+
+    var optBtns = elBody.querySelectorAll('.cg-opt');
+    for (var b = 0; b < optBtns.length; b++) {
+      optBtns[b].addEventListener('click', function () {
+        var qid = this.getAttribute('data-qid');
+        var opt = this.getAttribute('data-opt');
+        state.selectedOpts[qid] = opt;
+        renderBody();
+      });
+    }
+  }
+
+  async function callGeminiGate(userTurnText) {
+    var apiKey = getApiKey();
+    if (!apiKey) {
+      elKeyRow.classList.add('open');
+      renderBody('Paste your Gemini API key above and click Save.');
+      return;
+    }
+
+    var info = getActiveRepoInfo();
+    var src = getSourceCode();
+    if (!src) {
+      renderBody('No source file loaded yet. Select a repo tab first.');
+      return;
+    }
+
+    state.status = 'THINKING';
+    renderBody();
+
+    var numbered = numberLines(src);
+    var domSnap = collectDomSnapshot();
+    var shotB64 = await capturePreviewShot();
+
+    var sysPrompt = [
+      'You are the Pre-Patch Reasoning Gate inside CMP (a live single-file web app editor).',
+      'Your job is to eliminate ALL ambiguity BEFORE the user sends a patch request to the main coding AI.',
+      'You have the COMPLETE numbered source file, live rendered DOM layout, and any user-pinned elements.',
+      'RULES:',
+      '1. If the user request is ambiguous in ANY way (which element, exact color/size/position, behavior, edge case), set status="CLARIFY" and ask 1 to 3 crisp, short questions with concrete clickable options. Reply in the user language (Hindi/Hinglish/English).',
+      '2. Only set status="READY" (confidence >= 95) when you are 100% certain of the exact change AND you have identified the exact line ranges (start..end) in the numbered source file that must be edited.',
+      '3. When status="READY", write a crystal-clear technical refined_prompt and list EVERY line range in target_ranges (using the exact L-numbers from the source) so the patching AI can patch in ONE SHOT without asking for more code.',
+      '4. Return ONLY valid JSON matching the schema.'
+    ].join('\n');
+
+    var contextBlock =
+      'REPO: ' + info.repo + ' | FILE: ' + info.file + ' (' + numbered.lines.length + ' lines)\n\n' +
+      '=== LIVE DOM SNAPSHOT ===\n' + domSnap + '\n\n' +
+      (state.pinnedNodes.length ? '=== USER-PINNED DOM NODES ===\n' + JSON.stringify(state.pinnedNodes, null, 2) + '\n\n' : '') +
+      '=== NUMBERED SOURCE CODE ===\n' + numbered.text;
+
+    if (userTurnText) {
+      state.history.push({ role: 'user', text: userTurnText });
+    }
+
+    var contents = [];
+    for (var i = 0; i < state.history.length; i++) {
+      var h = state.history[i];
+      var parts = [];
+      if (i === 0) {
+        parts.push({ text: contextBlock + '\n\n=== USER REQUEST ===\n' + h.text });
+        if (shotB64) parts.push({ inlineData: { mimeType: 'image/jpeg', data: shotB64 } });
+      } else {
+        parts.push({ text: h.text });
+      }
+      contents.push({ role: h.role, parts: parts });
+    }
+
+    var bodyObj = {
+      systemInstruction: { parts: [{ text: sysPrompt }] },
+      contents: contents,
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 4096,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            status: { type: 'STRING', enum: ['CLARIFY', 'READY'] },
+            confidence: { type: 'INTEGER' },
+            summary: { type: 'STRING' },
+            questions: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  id: { type: 'STRING' },
+                  question: { type: 'STRING' },
+                  options: { type: 'ARRAY', items: { type: 'STRING' } }
+                },
+                required: ['id', 'question', 'options']
+              }
+            },
+            refined_prompt: { type: 'STRING' },
+            target_ranges: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  start: { type: 'INTEGER' },
+                  end: { type: 'INTEGER' },
+                  reason: { type: 'STRING' }
+                },
+                required: ['start', 'end']
+              }
+            }
+          },
+          required: ['status', 'confidence', 'summary']
+        }
+      }
+    };
+
+    var lastErr = '';
+    for (var mIdx = 0; mIdx < MODELS.length; mIdx++) {
+      var modelId = MODELS[mIdx];
+      state.activeModel = modelId;
+      syncButtons();
+      try {
+        var resp = await fetch(
+          'https://generativelanguage.googleapis.com/v1beta/models/' + modelId + ':generateContent',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify(bodyObj)
+          }
+        );
+        if (!resp.ok) {
+          var errTxt = await resp.text();
+          lastErr = modelId + ' HTTP ' + resp.status + ': ' + errTxt.slice(0, 160);
+          if (resp.status === 429 || resp.status >= 500 || resp.status === 404) continue;
+          break;
+        }
+        var data = await resp.json();
+        var cand = data && data.candidates && data.candidates[0];
+        var rawText = '';
+        if (cand && cand.content && Array.isArray(cand.content.parts)) {
+          for (var pIdx = 0; pIdx < cand.content.parts.length; pIdx++) {
+            var part = cand.content.parts[pIdx];
+            if (!part.thought && typeof part.text === 'string') rawText += part.text;
+          }
+        }
+        if (!rawText) {
+          lastErr = modelId + ' returned empty output.';
+          continue;
+        }
+        var parsed = JSON.parse(rawText);
+        state.history.push({ role: 'model', text: rawText });
+        state.lastResult = parsed;
+        state.confidence = parsed.confidence || 0;
+        state.selectedOpts = {};
+
+        if (parsed.status === 'READY') {
+          state.status = 'READY';
+          state.compiledPayload = buildOneShotPayload(parsed);
+          await copyPayloadText(state.compiledPayload);
+        } else {
+          state.status = 'CLARIFY';
+          state.compiledPayload = '';
+        }
+        renderBody();
+        return;
+      } catch (ex) {
+        lastErr = modelId + ' error: ' + ex.message;
+      }
+    }
+
+    state.status = 'LOCKED';
+    renderBody('All fallback models failed. Last error: ' + lastErr);
+  }
+
+  function stopPickMode() {
+    state.picking = false;
+    pickBanner.classList.remove('open');
+    try {
+      var prev = document.getElementById('preview');
+      if (prev && prev.contentDocument) {
+        var doc = prev.contentDocument;
+        if (doc.__cgCleanup) { doc.__cgCleanup(); delete doc.__cgCleanup; }
+      }
+    } catch (e) {}
+    overlay.classList.add('open');
+    renderBody();
+  }
+
+  function startPickMode() {
+    var prev = document.getElementById('preview');
+    if (!prev || !prev.contentDocument || !prev.contentDocument.body) {
+      renderBody('Preview iframe is not accessible for picking.');
+      return;
+    }
+    var doc = prev.contentDocument;
+    state.picking = true;
+    overlay.classList.remove('open');
+    pickBanner.classList.add('open');
+
+    var hovered = null;
+    var oldOutline = '';
+    function onOver(e) {
+      if (hovered) hovered.style.outline = oldOutline;
+      hovered = e.target;
+      oldOutline = hovered.style.outline || '';
+      hovered.style.outline = '2px solid #00f58a';
+    }
+    function onClick(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (hovered) hovered.style.outline = oldOutline;
+      state.pinnedNodes.push(describeNode(e.target, doc));
+      stopPickMode();
+    }
+    doc.addEventListener('mouseover', onOver, true);
+    doc.addEventListener('click', onClick, true);
+    doc.__cgCleanup = function () {
+      if (hovered) hovered.style.outline = oldOutline;
+      doc.removeEventListener('mouseover', onOver, true);
+      doc.removeEventListener('click', onClick, true);
+    };
+  }
+
+  btnPick.addEventListener('click', startPickMode);
+  btnCancelPick.addEventListener('click', stopPickMode);
+  btnShot.addEventListener('click', function () { state.includeShot = !state.includeShot; syncButtons(); });
+  btnKey.addEventListener('click', function () {
+    elKeyInput.value = getApiKey();
+    elKeyRow.classList.toggle('open');
+  });
+  btnSaveKey.addEventListener('click', function () {
+    setApiKey(elKeyInput.value);
+    elKeyRow.classList.remove('open');
+    renderBody();
+  });
+  btnBypass.addEventListener('click', function () {
+    setBypass(!isBypass());
+    syncButtons();
+  });
+  btnClose.addEventListener('click', function () {
+    overlay.classList.remove('open');
+  });
+  btnCopyReady.addEventListener('click', async function () {
+    if (!state.compiledPayload) return;
+    await copyPayloadText(state.compiledPayload);
+    btnCopyReady.textContent = 'Copied!';
+    setTimeout(function () { btnCopyReady.textContent = 'Copy 1-Shot'; }, 1200);
+    overlay.classList.remove('open');
+  });
+
+  function submitClarification() {
+    var parts = [];
+    var keys = Object.keys(state.selectedOpts);
+    for (var i = 0; i < keys.length; i++) {
+      parts.push(keys[i] + ': ' + state.selectedOpts[keys[i]]);
+    }
+    var typed = (elReply.value || '').trim();
+    if (typed) parts.push(typed);
+    if (!parts.length) return;
+    elReply.value = '';
+    callGeminiGate(parts.join(' | '));
+  }
+  btnSend.addEventListener('click', submitClarification);
+  elReply.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); submitClarification(); }
+  });
+
+  function openGateForCurrentPrompt() {
+    var inp = document.getElementById('aiInstruction');
+    var promptText = inp ? (inp.value || '').trim() : '';
+    if (!promptText) {
+      overlay.classList.add('open');
+      renderBody('Type your prompt in the bottom bar first.');
+      return;
+    }
+    if (state.status === 'READY' && state.prompt === promptText && state.compiledPayload) {
+      copyPayloadText(state.compiledPayload);
+      overlay.classList.add('open');
+      renderBody();
+      return;
+    }
+    state.prompt = promptText;
+    state.status = 'LOCKED';
+    state.confidence = 0;
+    state.history = [];
+    state.lastResult = null;
+    state.compiledPayload = '';
+    state.selectedOpts = {};
+    overlay.classList.add('open');
+    callGeminiGate(promptText);
+  }
+
+  function attachInterceptors() {
+    var payloadBtn = document.getElementById('payloadBtn');
+    var aiInput = document.getElementById('aiInstruction');
+
+    if (payloadBtn && !payloadBtn.__cgHooked) {
+      payloadBtn.__cgHooked = true;
+      payloadBtn.addEventListener('click', function (e) {
+        if (isBypass()) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        openGateForCurrentPrompt();
+      }, true);
+    }
+
+    if (aiInput && !aiInput.__cgHooked) {
+      aiInput.__cgHooked = true;
+      aiInput.addEventListener('input', function () {
+        if (state.prompt !== (aiInput.value || '').trim()) {
+          state.status = 'LOCKED';
+          state.compiledPayload = '';
+          syncButtons();
+        }
+      });
+    }
+    syncButtons();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', attachInterceptors);
+  } else {
+    attachInterceptors();
+  }
+  setTimeout(attachInterceptors, 800);
+})();
+</script>
+<!-- CMP_GATE_SCRIPT_END -->
 </body>
 </html>
