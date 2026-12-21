@@ -991,9 +991,14 @@ body.mf-active #mfStage { display: flex; }
   pointer-events: auto;
   background: #000432;
 }
+body.mf-active.mf-mode-live #mfStage {
+  height: 32px;
+  background: transparent;
+}
 body.mf-active.mf-mode-live #mfBody { display: none; }
-body.mf-active.mf-mode-live #preview {
+html:root body.compact-layout.mf-active.mf-mode-live #preview {
   top: 32px !important;
+  height: calc(100vh - 74px) !important;
   height: calc(100dvh - 74px) !important;
 }
 
@@ -11887,7 +11892,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     updateDirtyIndicators();
 
     if (autoPickDefaultMode) {
-      if (vfs.adapter === 'node-render' && hasLiveUrl) state.mode = 'live';
+      if (vfs.adapter === 'node-render' && (hasLiveUrl || hasEmbeddedUi)) state.mode = 'live';
       else state.mode = 'files';
     }
     setStageMode(state.mode);
