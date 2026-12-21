@@ -1065,33 +1065,85 @@ html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
   var ghFilePath    = 'index.html';
   var ghRepos       = [];
   var ghCurrentRepo = '';
+  var ghLastRepo    = '';
+  var ghLastRepoAt  = 0;
 
+  function ghRememberLastRepo(repoName) {
+    if (!repoName) return;
+    ghLastRepo   = repoName;
+    ghLastRepoAt = Date.now();
+    try {
+      localStorage.setItem('aicompiler_last_repo', repoName);
+      localStorage.setItem('aicompiler_last_repo_at', String(ghLastRepoAt));
+    } catch(e) {}
+  }
+  function ghPickStartupRepo() {
+    if (ghLastRepo && ghRepos.some(r => r.name === ghLastRepo)) return ghLastRepo;
+    const def = ghRepos.find(r => r.isDefault);
+    if (def) return def.name;
+    const vis = ghRepos.find(r => r.visible !== false);
+    if (vis) return vis.name;
+    return ghRepos[0] ? ghRepos[0].name : '';
+  }
   function ghApplyCfg(cfg) {
     if (!cfg) return;
     ghToken    = cfg.token    || '';
     ghUser     = cfg.user     || '';
     ghBranch   = cfg.branch   || 'main';
     ghFilePath = cfg.filePath || 'index.html';
-    ghRepos    = cfg.repos    || [];
+    ghRepos    = Array.isArray(cfg.repos) ? cfg.repos : [];
+    if (cfg.lastRepo) {
+      ghLastRepo   = cfg.lastRepo;
+      ghLastRepoAt = Number(cfg.lastRepoAt) || 0;
+    }
   }
   function ghLoadConfig() {
     try {
       const saved = localStorage.getItem('aicompiler_gh_config');
       if (saved) ghApplyCfg(JSON.parse(saved));
+      const lr   = localStorage.getItem('aicompiler_last_repo') || '';
+      const lrAt = Number(localStorage.getItem('aicompiler_last_repo_at')) || 0;
+      if (lr && lrAt >= ghLastRepoAt) {
+        ghLastRepo   = lr;
+        ghLastRepoAt = lrAt;
+      }
     } catch(e) {}
   }
   function ghSaveConfig() {
-    const cfg = { token: ghToken, user: ghUser, branch: ghBranch, filePath: ghFilePath, repos: ghRepos, shortcuts: scShortcuts, scLocked: scLocked };
+    const cfg = { token: ghToken, user: ghUser, branch: ghBranch, filePath: ghFilePath, repos: ghRepos, lastRepo: ghLastRepo, lastRepoAt: ghLastRepoAt, shortcuts: scShortcuts, scLocked: scLocked };
     localStorage.setItem('aicompiler_gh_config', JSON.stringify(cfg));
+    if (ghLastRepo) {
+      try {
+        localStorage.setItem('aicompiler_last_repo', ghLastRepo);
+        localStorage.setItem('aicompiler_last_repo_at', String(ghLastRepoAt));
+      } catch(e) {}
+    }
     if (window._fbSaveConfig) window._fbSaveConfig(cfg).catch(() => {});
   }
   async function ghLoadConfigFromFirebase() {
     try {
       if (window._fbLoadConfig) {
+        const localLastRepo = ghLastRepo;
+        const localLastAt   = ghLastRepoAt;
         const cfg = await window._fbLoadConfig();
         if (cfg) {
           ghApplyCfg(cfg);
-          localStorage.setItem('aicompiler_gh_config', JSON.stringify(cfg));
+          const remoteLastAt = Number(cfg.lastRepoAt) || 0;
+          if (localLastRepo && localLastAt > remoteLastAt) {
+            ghLastRepo   = localLastRepo;
+            ghLastRepoAt = localLastAt;
+            if (ghRepos.some(r => r.name === localLastRepo)) {
+              ghRepos.forEach(r => r.isDefault = (r.name === localLastRepo));
+            }
+          } else if (ghLastRepo && ghRepos.some(r => r.name === ghLastRepo)) {
+            ghRepos.forEach(r => r.isDefault = (r.name === ghLastRepo));
+          }
+          const merged = Object.assign({}, cfg, { repos: ghRepos, lastRepo: ghLastRepo, lastRepoAt: ghLastRepoAt });
+          localStorage.setItem('aicompiler_gh_config', JSON.stringify(merged));
+          if (ghLastRepo) {
+            localStorage.setItem('aicompiler_last_repo', ghLastRepo);
+            localStorage.setItem('aicompiler_last_repo_at', String(ghLastRepoAt));
+          }
           if (cfg.shortcuts) {
             scShortcuts = cfg.shortcuts;
             localStorage.setItem('aicompiler_shortcuts', JSON.stringify(scShortcuts));
@@ -1112,9 +1164,8 @@ html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
       document.getElementById('pushBtn').disabled = true;
       return;
     }
-    var defaultFound = false;
-    ghRepos.forEach(r => { if (r.isDefault && !defaultFound) { ghCurrentRepo = r.name; defaultFound = true; } });
-    if (!defaultFound) { ghCurrentRepo = ghRepos[0].name; }
+    const picked = ghPickStartupRepo();
+    ghCurrentRepo = picked || ghRepos[0].name;
     const visibleRepos = ghRepos.filter(r => r.visible !== false);
     if (visibleRepos.length === 0) {
       bar.innerHTML = '<span class="repo-bar-empty">⚠ All repos hidden — open 👁 to show</span>';
@@ -1132,6 +1183,7 @@ html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
         btn.classList.add('active');
         ghRepos.forEach(x => x.isDefault = (x.name === r.name));
         ghCurrentRepo = r.name;
+        ghRememberLastRepo(r.name);
         document.getElementById('pushBtn').disabled = false;
         ghSaveConfig();
         await ghSyncFromRepo(r.name, false);
@@ -1150,7 +1202,7 @@ html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
       list.appendChild(row);
     });
     list.querySelectorAll('.gh-repo-name-inp').forEach(inp => { inp.addEventListener('change', e => { ghRepos[+e.target.dataset.idx].name = e.target.value.trim(); ghSaveConfig(); ghBuildDropdown(); }); });
-    list.querySelectorAll('.gh-star').forEach(star => { star.addEventListener('click', e => { const idx = +e.target.dataset.idx; ghRepos.forEach((r,i) => r.isDefault = (i===idx)); ghSaveConfig(); ghRenderRepoPanelList(); ghBuildDropdown(); toast('★ Default repo set: ' + ghRepos[idx].name); }); });
+    list.querySelectorAll('.gh-star').forEach(star => { star.addEventListener('click', e => { const idx = +e.target.dataset.idx; ghRepos.forEach((r,i) => r.isDefault = (i===idx)); ghRememberLastRepo(ghRepos[idx].name); ghSaveConfig(); ghRenderRepoPanelList(); ghBuildDropdown(); toast('★ Default repo set: ' + ghRepos[idx].name); }); });
     list.querySelectorAll('.gh-del').forEach(btn => { btn.addEventListener('click', e => { const idx = +e.target.dataset.idx; ghRepos.splice(idx,1); ghSaveConfig(); ghRenderRepoPanelList(); ghBuildDropdown(); }); });
   }
 
@@ -1191,7 +1243,7 @@ html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
   });
 
   async function ghSyncFromRepo(repoName, silent) {
-    if (!ghToken || !repoName) return;
+    if (!ghToken || !repoName) return false;
     const branch = ghBranch || 'main';
     const path   = ghFilePath || 'index.html';
     const url    = `https://api.github.com/repos/${repoName}/contents/${path}?ref=${branch}`;
@@ -1214,7 +1266,7 @@ html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
         document.getElementById('pushBtn').disabled = true;
         if (!silent) toast(`❌ ${repoName}: ${errData.message || res.status} (${path} @ ${branch})`, 6000);
         document.getElementById('statusLeft').textContent = `❌ Sync failed (${res.status})`;
-        return;
+        return false;
       }
       sourceContent = await res.text();
       try {
@@ -1239,11 +1291,18 @@ html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
       document.getElementById('undoBtn').disabled = true;
       document.getElementById('redoBtn').disabled = true;
       window._loadedRepo = repoName;
+      if (ghLastRepo !== repoName) {
+        ghRememberLastRepo(repoName);
+        ghRepos.forEach(x => x.isDefault = (x.name === repoName));
+        ghSaveConfig();
+      }
       document.getElementById('statusLeft').textContent = `✅ Synced: ${repoName}`;
       if (!silent) toast(`✅ Loaded ${path} from ${repoName}`);
+      return true;
     } catch(e) {
       if (!silent) toast('❌ Sync error: ' + e.message);
       document.getElementById('statusLeft').textContent = '❌ Sync error';
+      return false;
     }
   }
   async function ghFetchAllRepos() {
@@ -1292,11 +1351,20 @@ html:root body.compact-layout:not(#x) #controlBar { z-index: 100 !important; }
       // add any new ones not already in the list
       fetched.forEach(name => { if (!ghRepos.find(r => r.name === name)) ghRepos.push({ name, isDefault: false }); });
 
+      // clear lastRepo if it was deleted remotely
+      if (ghLastRepo && !ghRepos.some(r => r.name === ghLastRepo)) {
+        ghLastRepo   = '';
+        ghLastRepoAt = Date.now();
+        try { localStorage.removeItem('aicompiler_last_repo'); } catch(e) {}
+      }
       // restore/repick default if it got removed
       if (!ghRepos.find(r => r.isDefault)) {
         const restored = prevDefault && ghRepos.find(r => r.name === prevDefault.name);
         if (restored) restored.isDefault = true;
-        else if (ghRepos.length) ghRepos[0].isDefault = true;
+        else {
+          const fallback = ghRepos.find(r => r.visible !== false) || ghRepos[0];
+          if (fallback) fallback.isDefault = true;
+        }
       }
 
       ghSaveConfig();
@@ -1634,28 +1702,31 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     await ghLoadConfigFromFirebase();
     scRender(); // re-render shortcuts now that Firebase data may have arrived
 
-    const DEFAULT_REPO = '888znq/TNL';
-    if (!ghRepos.find(r => r.name === DEFAULT_REPO)) {
-      ghRepos.unshift({ name: DEFAULT_REPO, isDefault: true });
-    }
-    if (!ghRepos.find(r => r.isDefault)) {
-      const tnl = ghRepos.find(r => r.name === DEFAULT_REPO);
-      if (tnl) tnl.isDefault = true;
-    }
     ghBuildDropdown();
 
-    const defaultRepo = ghRepos.find(r => r.isDefault) || ghRepos[0];
-    const repoToSync  = defaultRepo ? defaultRepo.name : '';
+    const repoToSync = ghPickStartupRepo();
+    let syncedOk     = false;
     if (repoToSync && ghToken) {
       ghCurrentRepo = repoToSync;
       document.getElementById('pushBtn').disabled = false;
-      await ghSyncFromRepo(repoToSync, false);
+      syncedOk = await ghSyncFromRepo(repoToSync, false);
     } else {
       const saved = localStorage.getItem('aicompiler_source');
       if (saved && !sourceContent) { sourceContent = saved; render(sourceContent); toast("💾 Restored previous session"); }
     }
 
-    if (ghToken && ghUser) ghSyncRepoList();
+    if (ghToken && ghUser) {
+      await ghSyncRepoList();
+      if (!syncedOk && ghRepos.length) {
+        const fallbackRepo = ghPickStartupRepo();
+        if (fallbackRepo && fallbackRepo !== repoToSync) {
+          ghCurrentRepo = fallbackRepo;
+          document.getElementById('pushBtn').disabled = false;
+          ghBuildDropdown();
+          await ghSyncFromRepo(fallbackRepo, false);
+        }
+      }
+    }
   });
 
   // ── Patch Status Indicator ──────────────────────────────────────────────
@@ -4600,6 +4671,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
           if (matchingRepo) matchingRepo.classList.add('active');
           ghRepos.forEach(x => x.isDefault = (x.name === repoName));
           ghCurrentRepo = repoName;
+          ghRememberLastRepo(repoName);
           document.getElementById('pushBtn').disabled = false;
           ghSaveConfig();
           await ghSyncFromRepo(repoName, false);
