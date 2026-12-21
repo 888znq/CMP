@@ -12126,5 +12126,595 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 })();
 </script>
 <!-- CMP_STAGE_END -->
+
+<!-- CMP_BUILD_TRACKER_START -->
+<script id="cmp-build-tracker">
+(function () {
+  'use strict';
+
+  var trackRunId = 0;
+  var pollTimer = 0;
+  var ciState = {
+    repo: '',
+    adapter: '',
+    branch: '',
+    commitSha: '',
+    phase: 'idle', // 'idle' | 'queued' | 'building' | 'success' | 'failed' | 'cors'
+    message: '',
+    startedAt: 0,
+    runUrl: '',
+    apkUrl: '',
+    artifacts: [],
+    steps: [],
+    annotations: [],
+    healReport: '',
+    renderStatus: null
+  };
+
+  function normRepo(r) {
+    if (!r) return '';
+    return r.indexOf('/') === -1 ? ((window.ghUser || '888znq') + '/' + r) : r;
+  }
+
+  function escHtml(s) {
+    return String(s || '').replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  function clearPoll() {
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0; }
+  }
+
+  function resetState(repo, adapter, branch, sha) {
+    ciState = {
+      repo: repo || '',
+      adapter: adapter || '',
+      branch: branch || 'main',
+      commitSha: sha || '',
+      phase: sha ? 'queued' : 'idle',
+      message: sha ? ('Commit ' + sha.slice(0, 7) + ' pushed — waiting for build…') : 'Ready',
+      startedAt: Date.now(),
+      runUrl: repo ? ('https://github.com/' + repo + '/actions') : '',
+      apkUrl: '',
+      artifacts: [],
+      steps: [],
+      annotations: [],
+      healReport: '',
+      renderStatus: null
+    };
+  }
+
+  async function ghJson(url) {
+    if (typeof window.__btCustomFetch === 'function') {
+      return await window.__btCustomFetch(url, 'gh');
+    }
+    var res = await fetch(url, {
+      cache: 'no-store',
+      headers: {
+        Authorization: 'token ' + window.ghToken,
+        Accept: 'application/vnd.github+json'
+      }
+    });
+    var data = await res.json().catch(function () { return null; });
+    return { ok: res.ok, status: res.status, data: data };
+  }
+
+  async function plainJson(url) {
+    if (typeof window.__btCustomFetch === 'function') {
+      return await window.__btCustomFetch(url, 'plain');
+    }
+    var res = await fetch(url, { cache: 'no-store', mode: 'cors' });
+    var data = await res.json().catch(function () { return null; });
+    return { ok: res.ok, status: res.status, data: data };
+  }
+
+  function getRenderStatusCorsSnippet() {
+    return [
+      '// Add to DRVBOT/src/http-routes.js so CMP can track live Render deploys cleanly:',
+      'if (req.url === "/api/deploy-status") {',
+      '  res.setHeader("Access-Control-Allow-Origin", "*");',
+      '  res.setHeader("Cache-Control", "no-store");',
+      '  return res.end(JSON.stringify({',
+      '    status: "live",',
+      '    commitSha: process.env.RENDER_GIT_COMMIT || "",',
+      '    service: process.env.RENDER_SERVICE_NAME || "drvbot",',
+      '    updatedAt: new Date().toISOString()',
+      '  }));',
+      '}'
+    ].join('\n');
+  }
+
+  function resolvePathInVfs(rawPath, vfs) {
+    if (!rawPath || !vfs || !vfs.files) return '';
+    var p = String(rawPath).replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+    if (vfs.files[p] && !vfs.files[p].deleted) return p;
+    if (window.__multiGate && typeof window.__multiGate.resolveVfsPath === 'function') {
+      return window.__multiGate.resolveVfsPath(p, vfs);
+    }
+    var keys = Object.keys(vfs.files);
+    var pLo = p.toLowerCase();
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].toLowerCase().endsWith('/' + pLo) || keys[i].toLowerCase() === pLo) return keys[i];
+    }
+    return '';
+  }
+
+  function buildCompilerHealReport(repo, commitSha, runUrl, annotations, failedStepName, vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    var S = '===' + 'SPLIT' + '===';
+    var E = '===' + 'END_PATCH' + '===';
+    var lines = [
+      'BUILD / COMPILER ERROR — GitHub Actions failed for ' + repo + (commitSha ? (' @ ' + commitSha.slice(0, 7)) : '') + '.',
+      failedStepName ? ('Failed step: ' + failedStepName) : '',
+      runUrl ? ('Actions Run: ' + runUrl) : '',
+      ''
+    ].filter(function (x) { return x !== null; });
+
+    var slices = [];
+    var seenSliceKey = Object.create(null);
+    var firstFile = '';
+    var firstLineTxt = '';
+
+    var important = (annotations || []).filter(function (a) {
+      return a && (a.annotation_level === 'failure' || a.annotation_level === 'warning' || a.message);
+    });
+    if (!important.length) {
+      lines.push('No structured check-run annotations were emitted by GitHub Actions. Check the failed step logs at the run URL above.');
+    } else {
+      lines.push('=== COMPILER / CI ERRORS (' + important.length + ') ===');
+      important.slice(0, 10).forEach(function (a, idx) {
+        var loc = (a.path || '(workflow)') + (a.start_line ? (':L' + a.start_line) : '');
+        lines.push((idx + 1) + '. [' + String(a.annotation_level || 'error').toUpperCase() + '] ' + loc + ' — ' + String(a.message || a.title || '').trim());
+
+        var rp = resolvePathInVfs(a.path, vfs);
+        if (rp && vfs && vfs.files[rp] && !vfs.files[rp].deleted) {
+          var fLines = vfs.files[rp].content.replace(/\r\n/g, '\n').split('\n');
+          var ln = Math.max(1, Math.min(fLines.length, parseInt(a.start_line, 10) || 1));
+          var s1 = Math.max(1, ln - 25);
+          var e1 = Math.min(fLines.length, ln + 25);
+          var sKey = rp + ':' + s1 + '-' + e1;
+          if (!firstFile) {
+            firstFile = rp;
+            firstLineTxt = fLines[ln - 1] || '';
+          }
+          if (!seenSliceKey[sKey] && slices.length < 3) {
+            seenSliceKey[sKey] = 1;
+            slices.push('==== SLICE: ' + rp + ' (L' + s1 + '-L' + e1 + ' / ' + fLines.length + 'L — error @ L' + ln + ') ====\n' +
+              fLines.slice(s1 - 1, e1).join('\n'));
+          }
+        }
+      });
+    }
+
+    if (slices.length) {
+      lines.push('', '=== SOURCE CODE AROUND COMPILER ERROR (COPY VERBATIM OLD LINES FROM HERE) ===', slices.join('\n\n'));
+    }
+    lines.push(
+      '',
+      'Fix the compiler error and return ONLY ONE fenced multi-file patch block:',
+      '==== FILE: ' + (firstFile || 'path/to/file') + ' ====',
+      '<exact unique OLD lines>',
+      S,
+      '<NEW lines>',
+      'followed by ' + E + ' on its own line after the closing fence.'
+    );
+    return { report: lines.join('\n'), failFile: firstFile, failOld: firstLineTxt };
+  }
+
+  function refreshCiView() {
+    if (window.__mfStage && typeof window.__mfStage.getCiContainer === 'function' && window.__vfs && window.__vfs.isMultiFile && window.__vfs.isMultiFile()) {
+      var box = window.__mfStage.getCiContainer();
+      if (box) renderCiContent(box, window.__vfs);
+    }
+  }
+
+  function renderCiContent(container, vfs) {
+    if (!container || !vfs) return;
+    var repo = vfs.repo;
+    var actionsUrl = 'https://github.com/' + repo + '/actions';
+    var liveUrl = (window.__mfStage && window.__mfStage.getPreviewUrl) ? window.__mfStage.getPreviewUrl(repo) : '';
+    var stats = vfs.stats || {};
+    var isCurrent = (ciState.repo === repo);
+
+    var phaseBadgeColor = '#94a3b8';
+    var phaseText = 'IDLE';
+    if (isCurrent) {
+      if (ciState.phase === 'success') { phaseBadgeColor = '#00f58a'; phaseText = 'LIVE / BUILT'; }
+      else if (ciState.phase === 'failed') { phaseBadgeColor = '#ff2e5b'; phaseText = 'FAILED'; }
+      else if (ciState.phase === 'building') { phaseBadgeColor = '#ffd600'; phaseText = 'BUILDING'; }
+      else if (ciState.phase === 'queued') { phaseBadgeColor = '#38bdf8'; phaseText = 'QUEUED'; }
+      else if (ciState.phase === 'cors') { phaseBadgeColor = '#f9a875'; phaseText = 'CORS NEEDED'; }
+    }
+
+    var stepsHtml = '';
+    if (isCurrent && ciState.steps.length) {
+      stepsHtml = '<div style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">' +
+        ciState.steps.map(function (st) {
+          var icon = st.conclusion === 'success' ? '✅' : (st.conclusion === 'failure' ? '❌' : (st.status === 'in_progress' ? '⚙️' : '⏳'));
+          var col = st.conclusion === 'failure' ? '#fb7185' : (st.conclusion === 'success' ? '#4ade80' : '#cbd5e1');
+          return '<div style="font-size:10px;color:' + col + ';">' + icon + ' ' + escHtml(st.name) + '</div>';
+        }).join('') + '</div>';
+    }
+
+    var dlHtml = '';
+    if (isCurrent && ciState.apkUrl) {
+      dlHtml = '<div style="margin-top:10px;"><a href="' + escHtml(ciState.apkUrl) + '" target="_blank" rel="noopener" style="display:inline-block;background:#00f58a;color:#000432;padding:6px 12px;border-radius:6px;font-weight:800;text-decoration:none;">⬇ Download Latest APK ↗</a></div>';
+    } else if (isCurrent && ciState.artifacts.length) {
+      dlHtml = '<div style="margin-top:8px;font-size:10px;color:#cbd5e1;"><b>Artifacts:</b> ' +
+        ciState.artifacts.map(function (a) { return escHtml(a.name) + ' (' + Math.round((a.size_in_bytes || 0) / 1024) + ' KB)'; }).join(', ') +
+        ' — <a href="' + escHtml(ciState.runUrl || actionsUrl) + '" target="_blank" rel="noopener">Open Run to Download ↗</a></div>';
+    }
+
+    var healHtml = '';
+    if (isCurrent && ciState.healReport) {
+      healHtml = '<div class="mf-ci-card" style="border-color:#ff2e5b;">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
+          '<h4 style="color:#fb7185;margin:0;">🩺 Compiler Error Auto-Heal Context</h4>' +
+          '<button type="button" class="mf-act-btn" id="mfCopyHealBtn" style="background:#ff2e5b;color:#fff;border-color:#ff2e5b;">📋 Copy Error + Code to AI</button>' +
+        '</div>' +
+        '<pre style="margin:0;max-height:240px;overflow:auto;font-size:10px;color:#fecdd3;white-space:pre-wrap;">' + escHtml(ciState.healReport.slice(0, 2600)) + '</pre>' +
+      '</div>';
+    }
+
+    var renderHelperHtml = '';
+    if (vfs.adapter === 'node-render') {
+      renderHelperHtml = '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+        '<button type="button" class="mf-act-btn" id="mfCopyRenderStatusBtn">📋 Copy /api/deploy-status CORS Snippet</button>' +
+        (liveUrl ? ('<a href="' + escHtml(liveUrl) + '" target="_blank" rel="noopener">🌐 Open Live Render App ↗</a>') : '<span style="color:#ffd600;font-size:10px;">Set 🔗 Live URL in the top bar to enable Render auto-tracking.</span>') +
+      '</div>';
+    }
+
+    container.innerHTML =
+      '<div class="mf-ci-card">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+          '<h4 style="margin:0;">🚀 ' + escHtml(repo) + ' <span style="font-size:10px;color:#94a3b8;">(' + escHtml(vfs.adapter) + ' · ' + escHtml(vfs.branch) + ' @ ' + escHtml((vfs.headSha || '').slice(0, 7)) + ')</span></h4>' +
+          '<div style="display:flex;gap:6px;align-items:center;">' +
+            '<span style="background:' + phaseBadgeColor + ';color:#000432;padding:2px 8px;border-radius:999px;font-size:9px;font-weight:800;">' + phaseText + '</span>' +
+            '<button type="button" class="mf-act-btn" id="mfManualCheckCiBtn">🔄 Refresh Build Status</button>' +
+          '</div>' +
+        '</div>' +
+        '<div style="margin-top:6px;font-size:10px;color:#94a3b8;">Files: ' + (stats.loaded || 0) + ' clean · ' + (stats.ignored || 0) + ' ignored · ' + Math.round((vfs.totalBytes || 0) / 1024) + ' KB</div>' +
+        renderHelperHtml +
+      '</div>' +
+      '<div class="mf-ci-card">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+          '<h4 style="margin:0;">⚙️ Live Pipeline Status</h4>' +
+          '<a href="' + escHtml((isCurrent && ciState.runUrl) ? ciState.runUrl : actionsUrl) + '" target="_blank" rel="noopener">Open GitHub Actions ↗</a>' +
+        '</div>' +
+        '<div style="margin-top:6px;color:#e2e8f0;">' + escHtml(isCurrent ? ciState.message : 'Push a patch or click Refresh Build Status to inspect the latest build.') + '</div>' +
+        stepsHtml +
+        dlHtml +
+      '</div>' +
+      healHtml;
+
+    var refreshBtn = container.querySelector('#mfManualCheckCiBtn');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', function () {
+        if (vfs.adapter === 'node-render') {
+          startRenderTracker(repo, vfs.branch, vfs.headSha, true);
+        } else {
+          startActionsTracker(repo, vfs.branch, vfs.headSha, true);
+        }
+      });
+    }
+    var copyHealBtn = container.querySelector('#mfCopyHealBtn');
+    if (copyHealBtn) {
+      copyHealBtn.addEventListener('click', async function () {
+        try {
+          if (typeof window.__copyText === 'function') await window.__copyText(ciState.healReport);
+          else await navigator.clipboard.writeText(ciState.healReport);
+          if (typeof window.toast === 'function') window.toast('✅ Compiler error + code slice copied — paste to AI', 3000);
+        } catch (e) {}
+      });
+    }
+    var copyRenderBtn = container.querySelector('#mfCopyRenderStatusBtn');
+    if (copyRenderBtn) {
+      copyRenderBtn.addEventListener('click', async function () {
+        var snip = getRenderStatusCorsSnippet();
+        try {
+          if (typeof window.__copyText === 'function') await window.__copyText(snip);
+          else await navigator.clipboard.writeText(snip);
+          if (typeof window.toast === 'function') window.toast('📋 /api/deploy-status CORS snippet copied!', 3000);
+        } catch (e) {}
+      });
+    }
+  }
+
+  // ── 1. GitHub Actions APK / Multi-File Build Tracker + Compiler Auto-Heal ──
+  async function startActionsTracker(repo, branch, commitSha, manualCheck) {
+    var fullRepo = normRepo(repo);
+    trackRunId++;
+    var myId = trackRunId;
+    clearPoll();
+
+    var vfs = window.__vfs;
+    resetState(fullRepo, (vfs && vfs.adapter) || 'android-apk', branch, commitSha);
+    var pushedAt = Date.now();
+    var maxMs = 600000; // 10 min cap for Gradle APK builds
+    var pollMs = typeof window.__btPollMs === 'number' ? window.__btPollMs : 4500;
+    var shortSha = commitSha ? commitSha.slice(0, 7) : '';
+
+    if (window.__patchLoop) {
+      window.__patchLoop.set(74, '⏳ Waiting for GitHub Actions (' + (shortSha || 'latest') + ')…', { tempView: true });
+    }
+    refreshCiView();
+
+    async function pollActions() {
+      if (myId !== trackRunId) return;
+      var elapsed = Math.floor((Date.now() - pushedAt) / 1000);
+      if (Date.now() - pushedAt > maxMs) {
+        ciState.phase = 'idle';
+        ciState.message = 'Actions poll timed out after 10 min — open Actions tab to inspect.';
+        refreshCiView();
+        if (window.__patchLoop) window.__patchLoop.finish(100, '⏱ Actions still running — check CI tab', false);
+        return;
+      }
+
+      try {
+        var runsUrl = 'https://api.github.com/repos/' + fullRepo + '/actions/runs?per_page=8' +
+          (commitSha && !manualCheck ? ('&head_sha=' + encodeURIComponent(commitSha)) : '') + '&_t=' + Date.now();
+        var rRes = await ghJson(runsUrl);
+        if (myId !== trackRunId) return;
+
+        var runs = (rRes && rRes.ok && rRes.data && Array.isArray(rRes.data.workflow_runs)) ? rRes.data.workflow_runs : [];
+        var run = null;
+        if (commitSha && !manualCheck) {
+          run = runs.find(function (x) { return x.head_sha === commitSha && !/pages/i.test(String(x.name || '')); }) || runs[0] || null;
+        } else {
+          run = runs.find(function (x) { return !/pages/i.test(String(x.name || '')); }) || runs[0] || null;
+        }
+
+        if (!run) {
+          ciState.phase = 'queued';
+          ciState.message = 'Waiting for GitHub Actions workflow to trigger… (' + elapsed + 's)';
+          if (window.__patchLoop) window.__patchLoop.set(Math.min(79, 74 + Math.floor(elapsed / 6)), '⏳ Waiting for Actions… (' + elapsed + 's)', { tempView: true });
+          refreshCiView();
+          pollTimer = setTimeout(pollActions, pollMs);
+          return;
+        }
+
+        ciState.runUrl = run.html_url || ciState.runUrl;
+
+        // Fetch jobs + step-by-step progress
+        var jRes = await ghJson('https://api.github.com/repos/' + fullRepo + '/actions/runs/' + run.id + '/jobs?_t=' + Date.now());
+        if (myId !== trackRunId) return;
+        var jobs = (jRes && jRes.ok && jRes.data && Array.isArray(jRes.data.jobs)) ? jRes.data.jobs : [];
+        var allSteps = [];
+        jobs.forEach(function (j) {
+          if (Array.isArray(j.steps)) {
+            j.steps.forEach(function (st) { allSteps.push(st); });
+          }
+        });
+        ciState.steps = allSteps;
+
+        var doneSteps = allSteps.filter(function (s) { return s.status === 'completed'; }).length;
+        var curStep = allSteps.find(function (s) { return s.status === 'in_progress'; });
+        var stepRatio = allSteps.length ? (doneSteps / allSteps.length) : 0;
+
+        if (run.status === 'completed') {
+          if (run.conclusion === 'success') {
+            // Look up latest release APK asset + run artifacts
+            var extras = await Promise.all([
+              ghJson('https://api.github.com/repos/' + fullRepo + '/actions/runs/' + run.id + '/artifacts?_t=' + Date.now()).catch(function () { return { ok: false }; }),
+              ghJson('https://api.github.com/repos/' + fullRepo + '/releases/latest?_t=' + Date.now()).catch(function () { return { ok: false }; })
+            ]);
+            if (myId !== trackRunId) return;
+            var artRes = extras[0], relRes = extras[1];
+            ciState.artifacts = (artRes && artRes.ok && artRes.data && Array.isArray(artRes.data.artifacts)) ? artRes.data.artifacts : [];
+            if (relRes && relRes.ok && relRes.data && Array.isArray(relRes.data.assets)) {
+              var apkAsset = relRes.data.assets.find(function (a) { return /\.apk$/i.test(String(a.name || '')); });
+              if (apkAsset && apkAsset.browser_download_url) ciState.apkUrl = apkAsset.browser_download_url;
+            }
+            ciState.phase = 'success';
+            ciState.message = '✅ ' + (run.name || 'Workflow') + ' succeeded in ' + elapsed + 's!' + (ciState.apkUrl ? ' APK ready to download.' : '');
+            refreshCiView();
+            if (window.__patchLoop) window.__patchLoop.finish(100, '✅ ' + (run.name || 'Build') + ' succeeded!', false);
+            if (typeof window.toast === 'function') window.toast('✅ ' + (run.name || 'APK Build') + ' GREEN!', 4000);
+            return;
+          }
+
+          // ── FAILED BUILD: Pull Check-Run Annotations & Trigger Auto-Heal ──
+          var failedJobs = jobs.filter(function (j) { return j.conclusion === 'failure' || j.conclusion === 'cancelled' || j.conclusion === 'timed_out'; });
+          var failedStep = allSteps.find(function (s) { return s.conclusion === 'failure'; });
+          var annList = [];
+          for (var fj = 0; fj < failedJobs.length && fj < 3; fj++) {
+            var aRes = await ghJson('https://api.github.com/repos/' + fullRepo + '/check-runs/' + failedJobs[fj].id + '/annotations?_t=' + Date.now()).catch(function () { return { ok: false }; });
+            if (aRes && aRes.ok && Array.isArray(aRes.data)) {
+              annList = annList.concat(aRes.data);
+            }
+          }
+          if (myId !== trackRunId) return;
+
+          ciState.phase = 'failed';
+          ciState.annotations = annList;
+          var heal = buildCompilerHealReport(fullRepo, commitSha, ciState.runUrl, annList, failedStep ? failedStep.name : '', window.__vfs);
+          ciState.healReport = heal.report;
+          ciState.message = '❌ ' + (run.name || 'Build') + ' ' + (run.conclusion || 'failed') +
+            (failedStep ? (' at step "' + failedStep.name + '"') : '') +
+            (annList.length ? (' (' + annList.length + ' compiler annotation(s) extracted)') : '');
+
+          if (heal.failFile) window._failFile = heal.failFile;
+          if (heal.failOld) window._failOld = heal.failOld;
+
+          refreshCiView();
+          if (window.__patchLoop) window.__patchLoop.holdError(95, '❌ Build failed — Copy Error to auto-fix');
+          if (typeof window.showErr === 'function') window.showErr(heal.report);
+          if (typeof window.toast === 'function') window.toast('❌ Build failed — compiler error ready for AI auto-heal', 6000);
+          return;
+        }
+
+        // Still queued / in_progress
+        ciState.phase = run.status === 'in_progress' ? 'building' : 'queued';
+        var pct = Math.min(96, 76 + Math.round(stepRatio * 19));
+        var stepLabel = curStep ? curStep.name : (run.status === 'in_progress' ? 'Building…' : 'Queued…');
+        ciState.message = '⚙️ ' + (run.name || 'Workflow') + ': ' + stepLabel + ' (' + doneSteps + '/' + (allSteps.length || '?') + ' steps · ' + elapsed + 's)';
+        if (window.__patchLoop) window.__patchLoop.set(pct, '⚙️ ' + stepLabel + ' (' + elapsed + 's)', { tempView: true });
+        refreshCiView();
+        pollTimer = setTimeout(pollActions, pollMs);
+      } catch (e) {
+        ciState.message = '⚠️ Actions poll error: ' + ((e && e.message) || e);
+        refreshCiView();
+        pollTimer = setTimeout(pollActions, pollMs * 2);
+      }
+    }
+
+    pollTimer = setTimeout(pollActions, manualCheck ? 10 : Math.min(2000, pollMs));
+  }
+
+  // ── 2. Render Live Deploy Tracker (DRVBOT) ──────────────────────────────
+  async function startRenderTracker(repo, branch, commitSha, manualCheck) {
+    var fullRepo = normRepo(repo);
+    trackRunId++;
+    var myId = trackRunId;
+    clearPoll();
+
+    var liveUrl = (window.__mfStage && window.__mfStage.getPreviewUrl) ? window.__mfStage.getPreviewUrl(fullRepo) : '';
+    resetState(fullRepo, 'node-render', branch, commitSha);
+    var pushedAt = Date.now();
+    var shortSha = commitSha ? commitSha.slice(0, 7) : '';
+
+    if (!liveUrl) {
+      ciState.phase = 'success';
+      ciState.message = '✅ Atomic pushed (' + shortSha + '). Set 🔗 Live URL in the top bar to track live Render deploys automatically.';
+      refreshCiView();
+      if (window.__patchLoop) window.__patchLoop.finish(100, '✅ Atomic pushed to GitHub (' + shortSha + ')', false);
+      return;
+    }
+
+    var statusEndpoint = '';
+    try {
+      var u = new URL(liveUrl);
+      statusEndpoint = u.origin + '/api/deploy-status';
+    } catch (e) {
+      statusEndpoint = liveUrl.replace(/\/+$/, '') + '/api/deploy-status';
+    }
+
+    var maxMs = 300000; // 5 min Render deploy cap
+    var pollMs = typeof window.__btPollMs === 'number' ? window.__btPollMs : 4000;
+    var corsFails = 0;
+
+    if (window.__patchLoop) {
+      window.__patchLoop.set(76, '⏳ Waiting for Render deploy (' + (shortSha || 'latest') + ')…', { tempView: true });
+    }
+    refreshCiView();
+
+    async function pollRender() {
+      if (myId !== trackRunId) return;
+      var elapsed = Math.floor((Date.now() - pushedAt) / 1000);
+      if (Date.now() - pushedAt > maxMs) {
+        ciState.phase = 'success';
+        ciState.message = '↻ Render deploy watch timed out — reloading live preview.';
+        refreshCiView();
+        if (window.__mfStage && window.__mfStage.reloadLive) window.__mfStage.reloadLive();
+        if (window.__patchLoop) window.__patchLoop.finish(100, '↻ Reloaded Render preview', false);
+        return;
+      }
+
+      try {
+        var res = await plainJson(statusEndpoint + '?_t=' + Date.now());
+        if (myId !== trackRunId) return;
+
+        if (!res || !res.ok || !res.data) {
+          corsFails++;
+          if (corsFails >= 2) {
+            ciState.phase = 'cors';
+            ciState.message = 'Pushed ' + shortSha + ', but ' + statusEndpoint + ' returned HTTP ' + ((res && res.status) || 'error') + '. Click "Copy /api/deploy-status CORS Snippet" below to enable automatic deploy tracking.';
+            refreshCiView();
+            if (window.__patchLoop) window.__patchLoop.finish(100, '✅ Pushed (enable /api/deploy-status for live poll)', false);
+            return;
+          }
+          pollTimer = setTimeout(pollRender, pollMs);
+          return;
+        }
+
+        corsFails = 0;
+        var d = res.data;
+        ciState.renderStatus = d;
+        var liveSha = String(d.commitSha || d.commit || d.gitCommit || '').trim();
+        var st = String(d.status || '').toLowerCase();
+        var shaMatches = !commitSha || manualCheck || (liveSha && (liveSha.indexOf(commitSha) === 0 || commitSha.indexOf(liveSha) === 0));
+
+        if (st === 'build_failed' || st === 'update_failed' || st === 'failed') {
+          ciState.phase = 'failed';
+          ciState.message = '❌ Render deploy failed (' + st + ')' + (d.error ? (': ' + d.error) : '');
+          refreshCiView();
+          if (window.__patchLoop) window.__patchLoop.holdError(95, '❌ Render deploy failed');
+          if (typeof window.showErr === 'function') window.showErr('RENDER DEPLOY FAILED for ' + fullRepo + ' @ ' + shortSha + '\n\nStatus: ' + st + (d.error ? ('\nError: ' + d.error) : ''));
+          return;
+        }
+
+        if ((st === 'live' || st === 'ok' || st === 'running') && shaMatches) {
+          ciState.phase = 'success';
+          ciState.message = '✅ Render LIVE @ ' + (liveSha ? liveSha.slice(0, 7) : shortSha) + ' (' + elapsed + 's) — preview refreshed!';
+          refreshCiView();
+          if (window.__mfStage && window.__mfStage.reloadLive) window.__mfStage.reloadLive();
+          if (window.__patchLoop) window.__patchLoop.finish(100, '✅ Render Live (' + (liveSha ? liveSha.slice(0, 7) : 'synced') + ')!', false);
+          if (typeof window.toast === 'function') window.toast('✅ Render LIVE @ ' + (liveSha ? liveSha.slice(0, 7) : shortSha) + ' — refreshed!', 3500);
+          return;
+        }
+
+        ciState.phase = 'building';
+        var pct = Math.min(95, 78 + Math.floor(elapsed / 5));
+        ciState.message = '⚙️ Render deploying ' + (shortSha || 'latest') + '… (live currently: ' + (liveSha ? liveSha.slice(0, 7) : 'old') + ', state: ' + (st || 'updating') + ', ' + elapsed + 's)';
+        if (window.__patchLoop) window.__patchLoop.set(pct, '⚙️ Render deploying… (' + elapsed + 's)', { tempView: true });
+        refreshCiView();
+        pollTimer = setTimeout(pollRender, pollMs);
+      } catch (e) {
+        corsFails++;
+        if (corsFails >= 2) {
+          ciState.phase = 'cors';
+          ciState.message = 'Pushed ' + shortSha + ', but browser blocked CORS on ' + statusEndpoint + '. Copy the /api/deploy-status snippet below into DRVBOT/src/http-routes.js.';
+          refreshCiView();
+          if (window.__patchLoop) window.__patchLoop.finish(100, '✅ Pushed (add CORS /api/deploy-status to auto-track)', false);
+          return;
+        }
+        pollTimer = setTimeout(pollRender, pollMs);
+      }
+    }
+
+    pollTimer = setTimeout(pollRender, manualCheck ? 10 : Math.min(2500, pollMs));
+  }
+
+  // ── Hook window.__patchLoop & window.__mfRenderCiContent ────────────────
+  function hookPatchLoop() {
+    if (!window.__patchLoop || window.__patchLoop.__btWrapped) return;
+    var origOnPushed = window.__patchLoop.onPushed;
+    var origOnSwitch = window.__patchLoop.onRepoSwitch;
+
+    window.__patchLoop.onPushed = function (repo, branch, commitSha, filePath) {
+      var vfs = window.__vfs;
+      if (!vfs || !vfs.isMultiFile || !vfs.isMultiFile()) {
+        return origOnPushed(repo, branch, commitSha, filePath);
+      }
+      if (vfs.adapter === 'node-render') {
+        startRenderTracker(repo, branch, commitSha, false);
+      } else {
+        startActionsTracker(repo, branch, commitSha, false);
+      }
+    };
+
+    window.__patchLoop.onRepoSwitch = function (repoName) {
+      trackRunId++;
+      clearPoll();
+      return origOnSwitch(repoName);
+    };
+
+    window.__patchLoop.__btWrapped = true;
+  }
+
+  window.__mfRenderCiContent = renderCiContent;
+  window.__buildTracker = {
+    getState: function () { return ciState; },
+    startActionsTracker: startActionsTracker,
+    startRenderTracker: startRenderTracker,
+    buildCompilerHealReport: buildCompilerHealReport,
+    getRenderStatusCorsSnippet: getRenderStatusCorsSnippet,
+    hookPatchLoop: hookPatchLoop,
+    stop: function () { trackRunId++; clearPoll(); }
+  };
+
+  hookPatchLoop();
+})();
+</script>
+<!-- CMP_BUILD_TRACKER_END -->
 </body>
 </html>
