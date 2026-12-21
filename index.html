@@ -5751,10 +5751,12 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       if (isCodeMode) {
               $codeView.value = src; flash(); updateStatusBar();
             } else {
-              try {
-                if ($pv.hasAttribute('src')) $pv.removeAttribute('src');
-                $pv.srcdoc = (window.__aiProbe ? window.__aiProbe(src) : src);
-              } catch(e) {}
+              if (!(document.body.classList.contains('mf-active') && document.body.classList.contains('mf-mode-live'))) {
+        try {
+          if ($pv.hasAttribute('src')) $pv.removeAttribute('src');
+          $pv.srcdoc = (window.__aiProbe ? window.__aiProbe(src) : src);
+        } catch(e) {}
+      }
               flash(); updateStatusBar();
             }
     }, 100);
@@ -11311,10 +11313,19 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     catch (e) { return {}; }
   }
 
+  function normPreviewUrl(url) {
+    var s = String(url || '').trim();
+    if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) {
+      s = (/^(?:localhost|127\.0\.0\.1)(?::|\/|$)/i.test(s) ? 'http://' : 'https://') + s.replace(/^\/+/, '');
+    }
+    return s;
+  }
+
   function savePreviewUrl(repo, url) {
     if (!repo) return;
     var map = loadPreviewUrls();
-    var clean = String(url || '').trim();
+    var clean = normPreviewUrl(url);
     if (clean) map[repo] = clean;
     else delete map[repo];
     try { localStorage.setItem(PREVIEW_URLS_KEY, JSON.stringify(map)); } catch (e) {}
@@ -11330,10 +11341,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   function getPreviewUrl(repo) {
     if (!repo) return '';
     var map = loadPreviewUrls();
-    if (map[repo]) return map[repo];
+    if (map[repo]) return normPreviewUrl(map[repo]);
     if (Array.isArray(window.ghRepos)) {
       var hit = window.ghRepos.find(function (r) { return r.name === repo; });
-      if (hit && hit.previewUrl) return hit.previewUrl;
+      if (hit && hit.previewUrl) return normPreviewUrl(hit.previewUrl);
     }
     return '';
   }
