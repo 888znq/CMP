@@ -880,32 +880,39 @@ html.in-pv #patchLoopWrap { display: none !important; }
 
 <!-- CMP_GATE_STYLE_START -->
 <style id="cmp-gate-style">
-html body.compact-layout #controlBar #payloadBtn.ng-warming {
+html:root body.compact-layout #controlBar #payloadBtn {
+  background: #ff2e5b !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  animation: none !important;
+}
+html:root body.compact-layout #controlBar #payloadBtn.ng-typing {
   background: #ffd600 !important;
   color: #000432 !important;
   -webkit-text-fill-color: #000432 !important;
-  animation: ngPulse 0.9s ease-in-out infinite alternate !important;
+  animation: none !important;
 }
-html body.compact-layout #controlBar #payloadBtn.ng-working {
-  background: #38bdf8 !important;
+html:root body.compact-layout #controlBar #payloadBtn.ng-warming,
+html:root body.compact-layout #controlBar #payloadBtn.ng-working {
+  background: #ffd600 !important;
   color: #000432 !important;
   -webkit-text-fill-color: #000432 !important;
-  animation: ngPulse 0.55s ease-in-out infinite alternate !important;
+  animation: ngPulse 0.7s ease-in-out infinite alternate !important;
 }
-html body.compact-layout #controlBar #payloadBtn.ng-ready {
+html:root body.compact-layout #controlBar #payloadBtn.ng-ready {
   background: #00f58a !important;
   color: #000432 !important;
   -webkit-text-fill-color: #000432 !important;
   animation: none !important;
 }
-html body.compact-layout #controlBar #payloadBtn.ng-off {
+html:root body.compact-layout #controlBar #payloadBtn.ng-off {
   background: #94a3b8 !important;
   color: #000432 !important;
   -webkit-text-fill-color: #000432 !important;
   animation: none !important;
 }
 @keyframes ngPulse {
-  from { filter: brightness(0.86); }
+  from { filter: brightness(0.84); }
   to   { filter: brightness(1.18); }
 }
 </style>
@@ -5837,10 +5844,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   var FB_PATH        = 'cmp_config/gate_gemini_key';
   var HARDCODED_KEY  = "AIzaSyC-6ghoy8nGTNIBzmWSOoPiHiea19RG8Iw";
   var DETECTED_DB_URL= "https://system-data-bf026-default-rtdb.asia-southeast1.firebasedatabase.app";
-  var MODELS         = ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash'];
+  var MODELS         = ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash', 'gemini-2.5-flash'];
 
-  var DEBOUNCE_MS    = 1050;
-  var MIN_WARM_CHARS = 6;
+  var DEBOUNCE_MS    = 750;
+  var MIN_WARM_CHARS = 3;
   var MAX_SRC_CHARS  = 360000;
   var MAX_SLICE_LINES= 580;
   var SLICE_PAD      = 6;
@@ -5849,10 +5856,12 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     key: HARDCODED_KEY,
     fbSynced: false,
     debounceTimer: 0,
+    typingPending: false,
     abortCtrl: null,
     inflightKey: '',
     inflightPromise: null,
     cache: null,
+    lastError: '',
     passThroughOnce: false,
     busyClick: false
   };
@@ -5957,7 +5966,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   function setBtnState(mode, titleText) {
     var btn = document.getElementById('payloadBtn');
     if (!btn) return;
-    btn.classList.remove('gate-locked', 'gate-ready', 'ng-warming', 'ng-working', 'ng-ready', 'ng-off');
+    btn.classList.remove('gate-locked', 'gate-ready', 'ng-typing', 'ng-warming', 'ng-working', 'ng-ready', 'ng-off');
     if (mode) btn.classList.add(mode);
     if (titleText) btn.title = titleText;
   }
@@ -5970,16 +5979,20 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var inp = document.getElementById('aiInstruction');
     var txt = inp ? (inp.value || '').trim() : '';
     if (!txt) {
-      setBtnState('', 'Silent Neural Gateway ON (right-click ▲ to toggle)');
+      setBtnState('', 'Idle (Red) — Type your prompt to warm up 1-Shot Neural Payload');
       return;
     }
     var k = buildCacheKey(txt);
     if (ng.cache && ng.cache.key === k) {
-      setBtnState('ng-ready', '⚡ 1-Shot Neural Payload READY (' + ng.cache.model + ', ' + ng.cache.slicesCount + ' slice(s)) — click ▲ to copy instantly');
+      setBtnState('ng-ready', '🟢 READY (' + ng.cache.model + ', ' + ng.cache.slicesCount + ' slice(s)) — click ▲ to copy instantly');
     } else if (ng.inflightPromise && ng.inflightKey === k) {
-      setBtnState(ng.busyClick ? 'ng-working' : 'ng-warming', '🧠 Neural Gateway compiling exact slices in background…');
+      setBtnState(ng.busyClick ? 'ng-working' : 'ng-warming', '🟡 Compiling exact prompt + code slices…');
+    } else if (ng.typingPending) {
+      setBtnState('ng-typing', '🟡 Typing — pause briefly to auto-compile 1-Shot Payload');
+    } else if (ng.lastError) {
+      setBtnState('', '🔴 Compile error (' + ng.lastError + ') — click ▲ to retry or fallback to V5');
     } else {
-      setBtnState('', 'Silent Neural Gateway ON — click ▲ to compile & copy 1-shot payload');
+      setBtnState('', '🔴 Not compiled yet — click ▲ to compile & copy 1-Shot Payload');
     }
   }
 
@@ -6190,6 +6203,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var ctrl = new AbortController();
     ng.abortCtrl = ctrl;
     ng.inflightKey = cacheKey;
+    ng.lastError = '';
 
     var run = (async function () {
       var t0 = Date.now();
@@ -6309,13 +6323,15 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
             ms: Date.now() - t0
           };
           ng.cache = result;
+          ng.lastError = '';
           return result;
         } catch (ex) {
           if (ctrl.signal.aborted || (ex && ex.name === 'AbortError')) throw new Error('ABORTED');
           lastErr = modelId + ': ' + (ex && ex.message ? ex.message : ex);
         }
       }
-      throw new Error(lastErr || 'All neural gateway models failed');
+      ng.lastError = lastErr || 'All models failed';
+      throw new Error(ng.lastError);
     })();
 
     ng.inflightPromise = run;
@@ -6380,7 +6396,11 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
   function scheduleSpeculativeWarmup() {
     clearTimeout(ng.debounceTimer);
-    if (isBypass()) { refreshBtnVisual(); return; }
+    if (isBypass()) {
+      ng.typingPending = false;
+      refreshBtnVisual();
+      return;
+    }
     var inp = document.getElementById('aiInstruction');
     var txt = inp ? (inp.value || '').trim() : '';
 
@@ -6388,20 +6408,38 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       try { ng.abortCtrl.abort(); } catch (e) {}
       ng.abortCtrl = null;
     }
-    if (!txt || txt.length < MIN_WARM_CHARS || shouldBypassPrompt(txt) || !getRawSource()) {
+
+    if (!txt || shouldBypassPrompt(txt)) {
+      ng.typingPending = false;
+      ng.lastError = '';
       refreshBtnVisual();
       return;
     }
+
     if (ng.cache && ng.cache.key === buildCacheKey(txt)) {
+      ng.typingPending = false;
       refreshBtnVisual();
       return;
     }
+
+    // Turn YELLOW immediately while typing
+    ng.typingPending = true;
+    ng.lastError = '';
     refreshBtnVisual();
+
+    if (txt.length < MIN_WARM_CHARS) return;
+
     ng.debounceTimer = setTimeout(function () {
+      ng.typingPending = false;
       var curInp = document.getElementById('aiInstruction');
       var curTxt = curInp ? (curInp.value || '').trim() : '';
-      if (!curTxt || curTxt.length < MIN_WARM_CHARS || shouldBypassPrompt(curTxt) || isBypass() || !getRawSource()) return;
-      compileNeuralPayload(curTxt, { speculative: true }).catch(function () {});
+      if (!curTxt || curTxt.length < MIN_WARM_CHARS || shouldBypassPrompt(curTxt) || isBypass() || !getRawSource()) {
+        refreshBtnVisual();
+        return;
+      }
+      compileNeuralPayload(curTxt, { speculative: true }).catch(function () {
+        refreshBtnVisual();
+      });
     }, DEBOUNCE_MS);
   }
 
@@ -6414,6 +6452,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     e.preventDefault();
     e.stopImmediatePropagation();
     clearTimeout(ng.debounceTimer);
+    ng.typingPending = false;
 
     if (ng.busyClick) return;
     ng.busyClick = true;
@@ -6423,7 +6462,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       var cacheKey = buildCacheKey(rawPrompt);
       var isHot = !!(ng.cache && ng.cache.key === cacheKey);
       if (!isHot) {
-        setBtnState('ng-working', '🧠 Compiling 1-Shot Neural Payload…');
+        setBtnState('ng-working', '🟡 Compiling 1-Shot Neural Payload…');
         if (window.__patchLoop) window.__patchLoop.start(10, '🧠 Neural compiling prompt + exact slices…', { phase: 'map' });
       }
       var result = await compileNeuralPayload(rawPrompt, { speculative: false });
@@ -6442,6 +6481,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   function attachSilentGateway() {
     var payloadBtn = document.getElementById('payloadBtn');
     var aiInput    = document.getElementById('aiInstruction');
+    var repoBar    = document.getElementById('repoBar');
 
     if (payloadBtn && !payloadBtn.__ngHooked) {
       payloadBtn.__ngHooked = true;
@@ -6461,6 +6501,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         }
         var nextBypass = !isBypass();
         setBypass(nextBypass);
+        ng.typingPending = false;
         refreshBtnVisual();
         if (typeof window.toast === 'function') {
           window.toast(nextBypass ? '⚡ Silent Neural Gateway OFF (Native V5 mode)' : '🧠 Silent Neural Gateway ON (Auto 1-Shot)', 2600);
@@ -6473,6 +6514,14 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       aiInput.addEventListener('input', scheduleSpeculativeWarmup);
     }
 
+    if (repoBar && !repoBar.__ngHooked) {
+      repoBar.__ngHooked = true;
+      repoBar.addEventListener('click', function () {
+        setTimeout(scheduleSpeculativeWarmup, 600);
+        setTimeout(refreshBtnVisual, 1600);
+      });
+    }
+
     refreshBtnVisual();
   }
 
@@ -6481,10 +6530,12 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       return {
         enabled: !isBypass(),
         fbSynced: ng.fbSynced,
+        typingPending: ng.typingPending,
+        lastError: ng.lastError,
         cached: ng.cache ? { model: ng.cache.model, slices: ng.cache.slicesCount, ms: ng.cache.ms, summary: ng.cache.summary } : null
       };
     },
-    clearCache: function () { ng.cache = null; refreshBtnVisual(); }
+    clearCache: function () { ng.cache = null; ng.lastError = ''; refreshBtnVisual(); }
   };
 
   pullKeyFromFirebase().then(refreshBtnVisual);
