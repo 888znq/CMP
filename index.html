@@ -12457,10 +12457,19 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
         var runs = (rRes && rRes.ok && rRes.data && Array.isArray(rRes.data.workflow_runs)) ? rRes.data.workflow_runs : [];
         var run = null;
+        var isBuildWf = function (x) {
+          var nm = String((x && x.name) || '') + ' ' + String((x && x.path) || '');
+          return /build-apk|\bbuild\b|gradle/i.test(nm) && !/sync-drive|google drive|pages/i.test(nm);
+        };
+        var isNonNoiseWf = function (x) {
+          return !/pages|sync-drive|google drive/i.test(String((x && x.name) || '') + ' ' + String((x && x.path) || ''));
+        };
         if (commitSha && !manualCheck) {
-          run = runs.find(function (x) { return x.head_sha === commitSha && !/pages/i.test(String(x.name || '')); }) || runs[0] || null;
+          run = runs.find(function (x) { return x.head_sha === commitSha && isBuildWf(x); })
+            || runs.find(function (x) { return x.head_sha === commitSha && isNonNoiseWf(x); })
+            || null;
         } else {
-          run = runs.find(function (x) { return !/pages/i.test(String(x.name || '')); }) || runs[0] || null;
+          run = runs.find(isBuildWf) || runs.find(isNonNoiseWf) || runs[0] || null;
         }
 
         if (!run) {
