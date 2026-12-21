@@ -6754,6 +6754,1070 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 </script>
 <!-- CMP_VFS_END -->
 
+<!-- CMP_MULTIPATCH_START -->
+<script id="cmp-multipatch-core">
+(function () {
+  'use strict';
+
+  var TOK_SPLIT     = '===' + 'SPLIT' + '===';
+  var TOK_BLOCK     = '===' + 'BLOCK' + '===';
+  var TOK_END_PATCH = '===' + 'END_PATCH' + '===';
+  var FENCE         = String.fromCharCode(96, 96, 96);
+  var MAX_NEW_LINE  = 3000;
+  var STRICT_FUZZY  = 90;
+
+  function cleanPath(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^['"\x60]+|['"\x60]+$/g, '')
+      .replace(/\\/g, '/')
+      .replace(/^\.\//, '')
+      .replace(/^\/+/, '');
+  }
+
+  function isSafeRepoPath(p) {
+    if (!p) return false;
+    if (p.indexOf('..') >= 0) return false;
+    if (/^[A-Za-z]:/.test(p)) return false;
+    return true;
+  }
+
+  function parseFileDirectiveLine(line) {
+    var m = /^[ \t]*={2,}\s*(FILE|CREATE|DELETE)\s*:\s*(.+?)\s*={2,}[ \t]*$/i.exec(String(line || ''));
+    if (!m) return null;
+    var kind = m[1].toUpperCase();
+    var body = m[2].trim();
+    var op = kind === 'CREATE' ? 'create' : (kind === 'DELETE' ? 'delete' : 'modify');
+
+    var modM = /\s*\((CREATE|NEW|DELETE|REMOVE|MODIFY|UPDATE)\)\s*$/i.exec(body);
+    if (modM) {
+      var mod = modM[1].toUpperCase();
+      if (mod === 'CREATE' || mod === 'NEW') op = 'create';
+      else if (mod === 'DELETE' || mod === 'REMOVE') op = 'delete';
+      else op = 'modify';
+      body = body.slice(0, modM.index).trim();
+    }
+    return { path: cleanPath(body), op: op };
+  }
+
+  function parseMultiFileBlocks(text, defaultFile) {
+    var normalized = String(text || '').replace(/\r\n/g, '\n');
+    var endIdx = normalized.lastIndexOf(TOK_END_PATCH);
+    if (endIdx >= 0) normalized = normalized.slice(0, endIdx);
+
+    var fenceLineRe  = new RegExp('^[ \\t]*' + FENCE);
+    var fenceOpenRe  = new RegExp('^' + FENCE + '[\\w.-]*\\n?', 'gm');
+    var fenceCloseRe = new RegExp('^' + FENCE + '$', 'gm');
+
+    var lines = normalized.split('\n');
+    var fenced = [];
+    var curFence = null;
+    var pendingHeader = '';
+
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      if (fenceLineRe.test(ln)) {
+        if (curFence === null) {
+          curFence = [];
+          if (pendingHeader) {
+            curFence.push(pendingHeader);
+            pendingHeader = '';
+          }
+        } else {
+          fenced.push(curFence.join('\n'));
+          curFence = null;
+        }
+      } else if (curFence !== null) {
+        curFence.push(ln);
+      } else {
+        var trimmed = ln.trim();
+        if (parseFileDirectiveLine(trimmed)) pendingHeader = trimmed;
+        else if (trimmed) pendingHeader = '';
+      }
+    }
+    if (curFence !== null && curFence.length) fenced.push(curFence.join('\n'));
+
+    var usefulFences = fenced.filter(function (f) {
+      return /={3}\s*SPLIT\s*={3}/i.test(f) ||
+        /^[ \t]*={2,}\s*(?:DELETE\s*:|FILE\s*:[^\n]*\((?:DELETE|REMOVE)\))/im.test(f);
+    });
+
+    var body = usefulFences.length ? usefulFences.join('\n' + TOK_BLOCK + '\n') : normalized;
+    var cleaned = body
+      .replace(/\/\/\s*(OLD|NEW)\s*CHUNK\s*/gi, '')
+      .replace(fenceOpenRe, '')
+      .replace(fenceCloseRe, '')
+      .replace(/^[ \t]*={3}\s*END_PATCH\s*={3}[ \t]*$/gim, '')
+      .trim();
+
+    if (!cleaned) return [];
+
+    var units = cleaned
+      .split(/^[ \t]*={3}\s*BLOCK[^=\n]*={3}[ \t]*$/im)
+      .map(function (u) { return u.trim(); })
+      .filter(Boolean);
+
+    var blocks = [];
+    var stickyFile = cleanPath(defaultFile || '');
+    var splitRe = /={3}\s*SPLIT\s*={3}/i;
+
+    for (var uIdx = 0; uIdx < units.length; uIdx++) {
+      var rawUnit = units[uIdx];
+      var uLines = rawUnit.split('\n');
+      var filePath = stickyFile;
+      var op = 'modify';
+      var explicitFile = false;
+
+      // Consume leading FILE/CREATE/DELETE directive lines
+      while (uLines.length && !uLines[0].trim()) uLines.shift();
+      var dir = uLines.length ? parseFileDirectiveLine(uLines[0]) : null;
+      if (dir) {
+        filePath = dir.path;
+        op = dir.op;
+        explicitFile = true;
+        if (op !== 'delete') stickyFile = filePath;
+        uLines.shift();
+      }
+      var remainder = uLines.join('\n').trim();
+
+      if (op === 'delete') {
+        if (!isSafeRepoPath(filePath)) {
+          blocks.push({ malformed: true, reason: 'Block ' + (uIdx + 1) + ': invalid DELETE path "' + filePath + '".' });
+        } else {
+          blocks.push({ file: filePath, op: 'delete', oldCode: '', newCode: '', explicitFile: explicitFile });
+        }
+        continue;
+      }
+
+      var m = remainder.match(splitRe);
+      if (!m) {
+        if (op === 'create' && remainder.length > 0 && isSafeRepoPath(filePath)) {
+          blocks.push({ file: filePath, op: 'create', oldCode: '', newCode: remainder, explicitFile: explicitFile });
+        } else if (units.length > 1 || explicitFile) {
+          blocks.push({ malformed: true, file: filePath, reason: 'Block ' + (uIdx + 1) + '/' + units.length + ' is missing ===SPLIT===.' });
+        }
+        continue;
+      }
+
+      var sIdx = remainder.indexOf(m[0]);
+      var oldPart = remainder.slice(0, sIdx).trim();
+      var newPart = remainder.slice(sIdx + m[0].length).replace(/^\n/, '');
+      if (newPart.endsWith('\n') && !remainder.slice(sIdx + m[0].length).endsWith('\n\n')) {
+        newPart = newPart.replace(/\n$/, '');
+      }
+
+      if (!isSafeRepoPath(filePath)) {
+        blocks.push({ malformed: true, reason: 'Block ' + (uIdx + 1) + ': invalid file path "' + filePath + '".' });
+        continue;
+      }
+      if (op === 'create') {
+        blocks.push({ file: filePath, op: 'create', oldCode: '', newCode: newPart, explicitFile: explicitFile });
+        continue;
+      }
+      if (!oldPart) {
+        blocks.push({ malformed: true, file: filePath, reason: 'Block ' + (uIdx + 1) + '/' + units.length + ' (' + filePath + ') has an empty OLD block. Use (CREATE) for new files.' });
+        continue;
+      }
+      blocks.push({ file: filePath, op: 'modify', oldCode: oldPart, newCode: newPart, explicitFile: explicitFile });
+    }
+
+    return blocks;
+  }
+
+  // ── Multi-Language Integrity Guards ────────────────────────────────────
+  function checkJsSyntax(code, isMod) {
+    try {
+      if (!isMod) {
+        new Function(code);
+        return null;
+      }
+      var stripped = code
+        .replace(/^\s*import\s+(?:[\s\S]*?\s+from\s+)?['"][^'"]+['"]\s*;?/gm, '')
+        .replace(/^\s*export\s+default\s+/gm, '')
+        .replace(/^\s*export\s+(?=(?:async\s+)?(?:function|class|const|let|var)\b)/gm, '')
+        .replace(/^\s*export\s*\{[^}]*\}\s*(?:from\s*['"][^'"]+['"])?\s*;?/gm, '');
+      new Function('return async function(){\n' + stripped + '\n}');
+      return null;
+    } catch (e) {
+      return (e && e.message) ? e.message : String(e);
+    }
+  }
+
+  function checkCssBraces(cssText) {
+    var depth = 0, i = 0, n = cssText.length, inStr = '', ch;
+    while (i < n) {
+      ch = cssText[i];
+      if (inStr) {
+        if (ch === '\\') { i += 2; continue; }
+        if (ch === inStr) inStr = '';
+        i++; continue;
+      }
+      if (ch === '/' && cssText[i + 1] === '*') {
+        var endC = cssText.indexOf('*/', i + 2);
+        if (endC < 0) return 'Unclosed CSS comment /*';
+        i = endC + 2; continue;
+      }
+      if (ch === '"' || ch === "'") { inStr = ch; i++; continue; }
+      if (ch === '{') depth++;
+      else if (ch === '}') { depth--; if (depth < 0) return 'Extra closing } in CSS'; }
+      i++;
+    }
+    if (inStr) return 'Unclosed CSS string ' + inStr;
+    if (depth !== 0) return depth + ' unclosed { in CSS';
+    return null;
+  }
+
+  function checkHtmlIntegrity(src, origSrc) {
+    var scanRe = new RegExp('<!--[\\s\\S]*?-->|<scr' + 'ipt\\b([^>]*)>([\\s\\S]*?)<\\/scr' + 'ipt>|<sty' + 'le\\b([^>]*)>([\\s\\S]*?)<\\/sty' + 'le>', 'gi');
+    var scriptIdx = 0, styleIdx = 0, fatalErr = null;
+    var skeleton = src.replace(scanRe, function (m, sAttr, sBody, cAttr, cBody) {
+      if (fatalErr) return '';
+      if (typeof sBody === 'string') {
+        scriptIdx++;
+        var attr = sAttr || '';
+        var skip = /\bsrc\s*=/i.test(attr) || /\btype\s*=\s*["']?(?:application\/(?:ld\+)?json|importmap|text\/(?:plain|template|html))/i.test(attr);
+        if (!skip && sBody.trim()) {
+          var isMod = /\btype\s*=\s*["']?module\b/i.test(attr);
+          var err = checkJsSyntax(sBody, isMod);
+          if (err) fatalErr = 'JavaScript syntax error in <scr' + 'ipt> #' + scriptIdx + ': ' + err;
+        }
+        return '';
+      }
+      if (typeof cBody === 'string') {
+        styleIdx++;
+        var cErr = checkCssBraces(cBody);
+        if (cErr) fatalErr = 'CSS error in <sty' + 'le> #' + styleIdx + ': ' + cErr;
+        return '';
+      }
+      return '';
+    });
+    if (fatalErr) return fatalErr;
+    var strayRe = new RegExp('<\\/?(?:scr' + 'ipt|sty' + 'le)\\b', 'i');
+    if (strayRe.test(skeleton)) return 'Unclosed or mismatched <scr' + 'ipt> / <sty' + 'le> tag.';
+
+    var origSkeleton = (origSrc || '').replace(scanRe, '');
+    var tags = ['html', 'head', 'body'];
+    for (var t = 0; t < tags.length; t++) {
+      var tg = tags[t];
+      var openRe = new RegExp('<' + tg + '(?:\\s[^>]*)?>', 'gi');
+      var closeRe = new RegExp('<\\/' + tg + '\\s*>', 'gi');
+      var oOpen = (origSkeleton.match(openRe) || []).length;
+      var oClose = (origSkeleton.match(closeRe) || []).length;
+      var nOpen = (skeleton.match(openRe) || []).length;
+      var nClose = (skeleton.match(closeRe) || []).length;
+      if (origSrc && oOpen === oClose && nOpen !== nClose) {
+        return 'Unbalanced <' + tg + '> tag (open: ' + nOpen + ', close: ' + nClose + ').';
+      }
+    }
+    return null;
+  }
+
+  // Lexer-aware Kotlin / Java bracket & string integrity check
+  function checkKotlinJavaIntegrity(src, isKotlin) {
+    var stack = [];
+    var modeStack = ['code']; // 'code' | 'str' | 'raw'
+    var i = 0, n = src.length, line = 1;
+    var matchOpen = { '}': '{', ')': '(', ']': '[' };
+
+    while (i < n) {
+      var mode = modeStack[modeStack.length - 1];
+      var ch = src[i];
+      if (ch === '\n') line++;
+
+      if (mode === 'raw') {
+        if (ch === '"' && src[i + 1] === '"' && src[i + 2] === '"') {
+          var qRun = 3;
+          while (src[i + qRun] === '"') qRun++;
+          i += qRun;
+          modeStack.pop();
+          continue;
+        }
+        if (isKotlin && ch === '$' && src[i + 1] === '{') {
+          stack.push({ ch: '${', line: line });
+          modeStack.push('code');
+          i += 2;
+          continue;
+        }
+        i++;
+        continue;
+      }
+
+      if (mode === 'str') {
+        if (ch === '\\') { i += 2; continue; }
+        if (ch === '"') { modeStack.pop(); i++; continue; }
+        if (ch === '\n') return 'Unclosed string literal near line ' + line;
+        if (isKotlin && ch === '$' && src[i + 1] === '{') {
+          stack.push({ ch: '${', line: line });
+          modeStack.push('code');
+          i += 2;
+          continue;
+        }
+        i++;
+        continue;
+      }
+
+      // code mode
+      if (ch === '/' && src[i + 1] === '/') {
+        while (i < n && src[i] !== '\n') i++;
+        continue;
+      }
+      if (ch === '/' && src[i + 1] === '*') {
+        var depth = 1;
+        var startLine = line;
+        i += 2;
+        while (i < n && depth > 0) {
+          if (src[i] === '\n') line++;
+          if (isKotlin && src[i] === '/' && src[i + 1] === '*') { depth++; i += 2; continue; }
+          if (src[i] === '*' && src[i + 1] === '/') { depth--; i += 2; continue; }
+          i++;
+        }
+        if (depth > 0) return 'Unclosed block comment /* starting at line ' + startLine;
+        continue;
+      }
+      if (isKotlin && ch === '"' && src[i + 1] === '"' && src[i + 2] === '"') {
+        modeStack.push('raw');
+        i += 3;
+        continue;
+      }
+      if (ch === '"') {
+        modeStack.push('str');
+        i++;
+        continue;
+      }
+      if (ch === "'") {
+        // Char literal: 'x', '\n', '\'', '\u0041'
+        var j = i + 1;
+        if (j < n && src[j] === '\\') j += 2;
+        else j += 1;
+        while (j < n && j <= i + 8 && src[j] !== "'" && src[j] !== '\n') j++;
+        if (j < n && src[j] === "'") { i = j + 1; continue; }
+        i++;
+        continue;
+      }
+      if (ch === '{' || ch === '(' || ch === '[') {
+        stack.push({ ch: ch, line: line });
+        i++;
+        continue;
+      }
+      if (ch === '}' || ch === ')' || ch === ']') {
+        if (!stack.length) return 'Unexpected closing ' + ch + ' at line ' + line;
+        var top = stack.pop();
+        if (ch === '}' && top.ch === '${') {
+          if (modeStack.length > 1) modeStack.pop();
+          i++;
+          continue;
+        }
+        if (top.ch !== matchOpen[ch]) {
+          return 'Mismatched ' + ch + ' at line ' + line + ' (expected match for ' + top.ch + ' from line ' + top.line + ')';
+        }
+        i++;
+        continue;
+      }
+      i++;
+    }
+
+    if (modeStack.length > 1) {
+      var openMode = modeStack[modeStack.length - 1];
+      return 'Unclosed ' + (openMode === 'raw' ? 'triple-quoted raw string' : 'string literal');
+    }
+    if (stack.length) {
+      var unclosed = stack[stack.length - 1];
+      return 'Unclosed ' + unclosed.ch + ' opened at line ' + unclosed.line;
+    }
+    return null;
+  }
+
+  function checkXmlIntegrity(src) {
+    if (typeof DOMParser !== 'undefined') {
+      try {
+        var doc = new DOMParser().parseFromString(src, 'application/xml');
+        var err = doc.querySelector('parsererror');
+        if (err) return 'Invalid XML: ' + (err.textContent || 'parse error').replace(/\s+/g, ' ').trim().slice(0, 180);
+        return null;
+      } catch (e) {
+        return 'XML parser error: ' + e.message;
+      }
+    }
+    // Lightweight fallback (Node test / non-DOM)
+    var stripped = src.replace(/<!--[\s\S]*?-->/g, '').replace(/<\?[\s\S]*?\?>/g, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+    var tagRe = /<(\/?)([A-Za-z_][\w:.-]*)(?:\s[^<>]*?)?(\/?)>/g;
+    var st = [], m;
+    while ((m = tagRe.exec(stripped)) !== null) {
+      if (m[3] === '/') continue;
+      if (m[1] === '/') {
+        if (!st.length || st[st.length - 1] !== m[2]) return 'Mismatched XML closing tag </' + m[2] + '>';
+        st.pop();
+      } else {
+        st.push(m[2]);
+      }
+    }
+    if (st.length) return 'Unclosed XML tag <' + st[st.length - 1] + '>';
+    return null;
+  }
+
+  function checkYamlIntegrity(src) {
+    var lines = src.replace(/\r\n/g, '\n').split('\n');
+    var inBlock = false;
+    var blockIndent = -1;
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      if (!ln.trim() || /^\s*#/.test(ln)) continue;
+      var lead = ln.match(/^[ \t]*/)[0];
+      if (inBlock) {
+        var sp = lead.length;
+        if (sp > blockIndent) continue;
+        inBlock = false;
+      }
+      if (lead.indexOf('\t') >= 0) {
+        return 'YAML tab indentation at line ' + (i + 1) + ' (YAML requires spaces, not tabs).';
+      }
+      if (/:\s*[|>][+-]?\s*(?:#.*)?$/.test(ln)) {
+        inBlock = true;
+        blockIndent = lead.length;
+      }
+    }
+    return null;
+  }
+
+  function validateFileIntegrity(filePath, newSrc, origSrc) {
+    if (!newSrc || !newSrc.trim()) return filePath + ': patched file would be empty.';
+    var ext = (String(filePath || '').toLowerCase().split('.').pop() || '');
+    if (ext === 'json') {
+      try { JSON.parse(newSrc); return null; }
+      catch (e) { return filePath + ': Invalid JSON — ' + e.message; }
+    }
+    if (ext === 'js' || ext === 'mjs' || ext === 'cjs') {
+      var isMod = ext === 'mjs' || /^\s*(?:import|export)\b/m.test(newSrc);
+      var jErr = checkJsSyntax(newSrc, isMod);
+      return jErr ? (filePath + ': JS syntax error — ' + jErr) : null;
+    }
+    if (ext === 'css') {
+      var cErr = checkCssBraces(newSrc);
+      return cErr ? (filePath + ': ' + cErr) : null;
+    }
+    if (ext === 'html' || ext === 'htm') {
+      var hErr = checkHtmlIntegrity(newSrc, origSrc);
+      return hErr ? (filePath + ': ' + hErr) : null;
+    }
+    if (ext === 'kt' || ext === 'kts') {
+      var kErr = checkKotlinJavaIntegrity(newSrc, true);
+      return kErr ? (filePath + ': Kotlin syntax guard — ' + kErr) : null;
+    }
+    if (ext === 'java') {
+      var jvErr = checkKotlinJavaIntegrity(newSrc, false);
+      return jvErr ? (filePath + ': Java syntax guard — ' + jvErr) : null;
+    }
+    if (ext === 'xml') {
+      var xErr = checkXmlIntegrity(newSrc);
+      return xErr ? (filePath + ': ' + xErr) : null;
+    }
+    if (ext === 'yml' || ext === 'yaml') {
+      var yErr = checkYamlIntegrity(newSrc);
+      return yErr ? (filePath + ': ' + yErr) : null;
+    }
+    return null;
+  }
+
+  function findChunkLocal(source, chunk) {
+    if (typeof window.findFingerprintedChunk === 'function') {
+      return window.findFingerprintedChunk(source, chunk);
+    }
+    var buildResult = function (startIdx, matchedText, isFuzzy) {
+      var lineStartIdx = source.lastIndexOf('\n', startIdx - 1) + 1;
+      var leadingSpace = source.substring(lineStartIdx, startIdx).match(/^[ \t]*/)[0];
+      var conf = Math.round((Math.min(chunk.length, matchedText.length) / Math.max(chunk.length, matchedText.length)) * 100);
+      return { originalText: matchedText, startIndex: startIdx, endIndex: startIdx + matchedText.length, baseIndent: leadingSpace, confidence: conf, isFuzzy: isFuzzy };
+    };
+    var idx = source.indexOf(chunk);
+    if (idx !== -1) {
+      var res = buildResult(idx, chunk, false);
+      if (source.indexOf(chunk, idx + 1) !== -1) res.ambiguous = true;
+      return res;
+    }
+    try {
+      if (chunk.length > 4000) return null;
+      var esc = chunk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+      var matches = Array.from(source.matchAll(new RegExp(esc, 'g')));
+      if (!matches.length) return null;
+      var fres = buildResult(matches[0].index, matches[0][0], true);
+      if (matches.length > 1) fres.ambiguous = true;
+      return fres;
+    } catch (e) { return null; }
+  }
+
+  function checkLineLengthGuard(oldCode, newCode, filePath) {
+    var oldWorst = 0;
+    String(oldCode || '').split('\n').forEach(function (l) { if (l.length > oldWorst) oldWorst = l.length; });
+    var newWorst = 0;
+    String(newCode || '').split('\n').forEach(function (l) { if (l.length > newWorst) newWorst = l.length; });
+    var hasB64 = /base64,[A-Za-z0-9+\/=]{2000,}/.test(newCode || '');
+    if (hasB64) return 'PATCH BLOCKED (' + filePath + '): embedded base64 blob detected.';
+    if (newWorst > MAX_NEW_LINE && newWorst > oldWorst) {
+      return 'PATCH BLOCKED (' + filePath + '): line length ' + newWorst + ' exceeds limit ' + MAX_NEW_LINE + '.';
+    }
+    return null;
+  }
+
+  // ── Transactional All-or-Nothing Dry-Run Staging ────────────────────────
+  function dryRunMultiFilePatch(blocks, vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    if (!vfs || !vfs.files) return { ok: false, err: 'VFS workspace is not loaded.' };
+    if (!Array.isArray(blocks) || !blocks.length) return { ok: false, err: 'No valid patch blocks found.' };
+
+    var staged = Object.create(null); // path -> { existed, content, deleted, created, original }
+
+    function ensureStaged(path) {
+      if (staged[path]) return staged[path];
+      var existing = vfs.files[path];
+      if (existing && !existing.deleted) {
+        staged[path] = {
+          existed: true,
+          content: existing.content,
+          original: existing.content,
+          deleted: false,
+          created: !!existing.created
+        };
+      } else {
+        staged[path] = {
+          existed: false,
+          content: '',
+          original: '',
+          deleted: true,
+          created: false
+        };
+      }
+      return staged[path];
+    }
+
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (b.malformed) {
+        return { ok: false, err: b.reason || ('Block ' + (i + 1) + ' is malformed.'), failFile: b.file || '' };
+      }
+
+      var fp = cleanPath(b.file || vfs.activeFile);
+      if (!isSafeRepoPath(fp)) {
+        return { ok: false, err: 'Block ' + (i + 1) + ': invalid file path "' + fp + '".', failFile: fp };
+      }
+
+      var guardErr = checkLineLengthGuard(b.oldCode, b.newCode, fp);
+      if (guardErr) return { ok: false, err: guardErr, failFile: fp };
+
+      var entry = ensureStaged(fp);
+
+      if (b.op === 'delete') {
+        if (!entry.existed && entry.deleted) {
+          return { ok: false, err: 'Block ' + (i + 1) + ': cannot DELETE "' + fp + '" — file not found in repo.', failFile: fp };
+        }
+        entry.deleted = true;
+        entry.content = '';
+        continue;
+      }
+
+      if (b.op === 'create') {
+        var normCreate = String(b.newCode || '').replace(/\r\n/g, '\n');
+        if (!normCreate.trim()) {
+          return { ok: false, err: 'Block ' + (i + 1) + ': CREATE block for "' + fp + '" is empty.', failFile: fp };
+        }
+        entry.deleted = false;
+        entry.created = !entry.existed;
+        entry.content = normCreate;
+        continue;
+      }
+
+      // MODIFY
+      if (entry.deleted) {
+        var availHint = vfs.getFilePaths ? vfs.getFilePaths().slice(0, 12).join(', ') : '';
+        return {
+          ok: false,
+          err: 'File not found in workspace (block ' + (i + 1) + '/' + blocks.length + '): "' + fp + '".\nUse (CREATE) to create a new file, or check the exact repo path.' + (availHint ? ('\nSample paths: ' + availHint) : ''),
+          failFile: fp
+        };
+      }
+
+      var normOld = String(b.oldCode || '').replace(/\r\n/g, '\n');
+      var normNew = String(b.newCode || '').replace(/\r\n/g, '\n');
+      if (!normOld.trim()) {
+        return { ok: false, err: 'Block ' + (i + 1) + '/' + blocks.length + ' (' + fp + ') has an empty OLD section.', failFile: fp };
+      }
+      if (normOld === normNew) {
+        return { ok: false, err: 'Block ' + (i + 1) + '/' + blocks.length + ' (' + fp + ') has identical OLD and NEW code (no-op).', failFile: fp };
+      }
+
+      window._failOld = b.oldCode;
+      window._failFile = fp;
+      var loc = findChunkLocal(entry.content, b.oldCode);
+      if (!loc) {
+        return {
+          ok: false,
+          err: 'Chunk not found in ' + fp + ' (block ' + (i + 1) + '/' + blocks.length + ').\n\nThe OLD block did not match anything:\n"' + b.oldCode.slice(0, 120).trim() + (b.oldCode.length > 120 ? '…' : '') + '"',
+          failFile: fp,
+          failOld: b.oldCode
+        };
+      }
+      if (loc.ambiguous) {
+        return {
+          ok: false,
+          err: 'Ambiguous match in ' + fp + ' (block ' + (i + 1) + '/' + blocks.length + ') — patch blocked.\n\nThis OLD block matches more than one location in ' + fp + '. Include 2–4 more surrounding lines.',
+          failFile: fp,
+          failOld: b.oldCode
+        };
+      }
+      if (loc.isFuzzy && loc.confidence < STRICT_FUZZY) {
+        return {
+          ok: false,
+          err: 'Low confidence match (' + loc.confidence + '% < ' + STRICT_FUZZY + '%) in ' + fp + ' (block ' + (i + 1) + '/' + blocks.length + ') — patch blocked.',
+          failFile: fp,
+          failOld: b.oldCode
+        };
+      }
+
+      var newT = normNew;
+      if (newT.length > 0) {
+        var nLines = newT.split('\n');
+        var nonEmpty = nLines.filter(function (l) { return l.trim(); });
+        var minIndent = nonEmpty.length ? Math.min.apply(null, nonEmpty.map(function (l) { return l.match(/^[ \t]*/)[0].length; })) : 0;
+        var neededIndent = loc.baseIndent || '';
+        if (neededIndent.length > minIndent) {
+          var pad = neededIndent.substring(minIndent);
+          nLines = nLines.map(function (l, idx) { return idx === 0 ? l : (l.trim() ? pad + l : l); });
+          newT = nLines.join('\n');
+        }
+      }
+      entry.content = entry.content.slice(0, loc.startIndex) + newT + entry.content.slice(loc.endIndex);
+    }
+
+    // Validate integrity of EVERY created or modified staged file
+    var touchedPaths = Object.keys(staged);
+    var changedCount = 0;
+    for (var t = 0; t < touchedPaths.length; t++) {
+      var tp = touchedPaths[t];
+      var st = staged[tp];
+      if (st.deleted) {
+        if (st.existed) changedCount++;
+        continue;
+      }
+      if (!st.existed || st.content !== st.original) changedCount++;
+      var intErr = validateFileIntegrity(tp, st.content, st.existed ? st.original : '');
+      if (intErr) {
+        return {
+          ok: false,
+          err: '🚫 HARDCORE GUARD BLOCKED MULTI-FILE PATCH — integrity check failed:\n\n' + intErr + '\n\nNOTHING WAS CHANGED AND NOTHING WAS PUSHED.',
+          failFile: tp
+        };
+      }
+    }
+
+    if (changedCount === 0) {
+      return { ok: false, err: 'Patch produced zero net changes across all files.' };
+    }
+
+    return { ok: true, staged: staged, touchedPaths: touchedPaths };
+  }
+
+  function snapshotTouched(touchedPaths, vfs) {
+    var snap = Object.create(null);
+    touchedPaths.forEach(function (p) {
+      var cur = vfs.files[p];
+      if (cur) {
+        snap[p] = {
+          existed: true,
+          content: cur.content,
+          original: cur.original,
+          sha: cur.sha || '',
+          dirty: !!cur.dirty,
+          created: !!cur.created,
+          deleted: !!cur.deleted
+        };
+      } else {
+        snap[p] = { existed: false };
+      }
+    });
+    return snap;
+  }
+
+  function restoreSnapshot(snap, vfs) {
+    var paths = Object.keys(snap);
+    var reverse = snapshotTouched(paths, vfs);
+    paths.forEach(function (p) {
+      var s = snap[p];
+      if (!s.existed) {
+        delete vfs.files[p];
+      } else {
+        var meta = vfs.extractFileSummary ? vfs.extractFileSummary(p, s.content) : { lines: s.content.split('\n').length, summary: p };
+        vfs.files[p] = {
+          path: p,
+          sha: s.sha || '',
+          size: s.content.length,
+          lines: meta.lines,
+          summary: meta.summary,
+          content: s.content,
+          original: s.original,
+          dirty: !!s.dirty,
+          created: !!s.created,
+          deleted: !!s.deleted
+        };
+      }
+    });
+    if (vfs.activeFile && vfs.files[vfs.activeFile] && !vfs.files[vfs.activeFile].deleted) {
+      window.sourceContent = vfs.files[vfs.activeFile].content;
+    } else {
+      var remaining = vfs.getFilePaths ? vfs.getFilePaths() : [];
+      vfs.activeFile = remaining[0] || '';
+      window.sourceContent = (vfs.activeFile && vfs.files[vfs.activeFile]) ? vfs.files[vfs.activeFile].content : '';
+    }
+    return reverse;
+  }
+
+  function syncUndoButtons(vfs) {
+    var uBtn = document.getElementById('undoBtn');
+    var rBtn = document.getElementById('redoBtn');
+    if (uBtn) uBtn.disabled = !(vfs && vfs.undoStack && vfs.undoStack.length > 0);
+    if (rBtn) rBtn.disabled = !(vfs && vfs.redoStack && vfs.redoStack.length > 0);
+  }
+
+  function commitStagedToVfs(dryResult, vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    var touched = dryResult.touchedPaths;
+    var prevSnap = snapshotTouched(touched, vfs);
+
+    vfs.undoStack.push(prevSnap);
+    if (vfs.undoStack.length > 20) vfs.undoStack.shift();
+    vfs.redoStack = [];
+
+    touched.forEach(function (p) {
+      var st = dryResult.staged[p];
+      var existing = vfs.files[p];
+      if (st.deleted) {
+        if (existing) {
+          existing.deleted = true;
+          existing.dirty = true;
+          existing.content = '';
+          existing.size = 0;
+          existing.lines = 0;
+        }
+      } else {
+        var meta = vfs.extractFileSummary ? vfs.extractFileSummary(p, st.content) : { lines: st.content.split('\n').length, summary: p };
+        if (existing) {
+          existing.content = st.content;
+          existing.size = st.content.length;
+          existing.lines = meta.lines;
+          existing.summary = meta.summary;
+          existing.deleted = false;
+          existing.dirty = (existing.content !== existing.original) || !!existing.created;
+        } else {
+          vfs.files[p] = {
+            path: p,
+            sha: '',
+            size: st.content.length,
+            lines: meta.lines,
+            summary: meta.summary,
+            content: st.content,
+            original: '',
+            dirty: true,
+            created: true,
+            deleted: false
+          };
+        }
+      }
+    });
+
+    // Keep sourceContent & activeFile synchronized
+    if (!vfs.activeFile || !vfs.files[vfs.activeFile] || vfs.files[vfs.activeFile].deleted) {
+      var firstAlive = touched.find(function (p) { return vfs.files[p] && !vfs.files[p].deleted; }) || (vfs.getFilePaths ? vfs.getFilePaths()[0] : '');
+      vfs.activeFile = firstAlive || '';
+    }
+    window.sourceContent = (vfs.activeFile && vfs.files[vfs.activeFile]) ? vfs.files[vfs.activeFile].content : '';
+    syncUndoButtons(vfs);
+    return { touchedCount: touched.length, touchedPaths: touched };
+  }
+
+  function undoMultiFile(vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    if (!vfs || !vfs.undoStack || !vfs.undoStack.length) return false;
+    var snap = vfs.undoStack.pop();
+    var redoSnap = restoreSnapshot(snap, vfs);
+    vfs.redoStack.push(redoSnap);
+    syncUndoButtons(vfs);
+    if (typeof window.render === 'function') window.render(window.sourceContent);
+    return true;
+  }
+
+  function redoMultiFile(vfsRef) {
+    var vfs = vfsRef || window.__vfs;
+    if (!vfs || !vfs.redoStack || !vfs.redoStack.length) return false;
+    var snap = vfs.redoStack.pop();
+    var undoSnap = restoreSnapshot(snap, vfs);
+    vfs.undoStack.push(undoSnap);
+    syncUndoButtons(vfs);
+    if (typeof window.render === 'function') window.render(window.sourceContent);
+    return true;
+  }
+
+  // Expose public API for DevTools & Node verification
+  window.__multiPatch = {
+    parseMultiFileBlocks: parseMultiFileBlocks,
+    validateFileIntegrity: validateFileIntegrity,
+    dryRunMultiFilePatch: dryRunMultiFilePatch,
+    commitStagedToVfs: commitStagedToVfs,
+    undo: undoMultiFile,
+    redo: redoMultiFile
+  };
+
+  // Upgrade __v5Ctx.sliceAroundFail so Copy Error & Nuts Auto-Fix slice the exact failing VFS file
+  if (window.__v5Ctx && typeof window.__v5Ctx.sliceAroundFail === 'function' && !window.__v5Ctx.__mpFailWrapped) {
+    var origSliceFail = window.__v5Ctx.sliceAroundFail;
+    window.__v5Ctx.sliceAroundFail = function (src, failOld) {
+      var vfs = window.__vfs;
+      var ff = window._failFile;
+      if (vfs && ff && vfs.files && vfs.files[ff] && !vfs.files[ff].deleted) {
+        var fileTxt = vfs.files[ff].content;
+        var lines = String(fileTxt || '').replace(/\r\n/g, '\n').split('\n');
+        var probes = String(failOld || '').replace(/\r\n/g, '\n').split('\n').map(function (l) { return l.trim(); }).filter(function (l) { return l.length >= 4; });
+        var hit = -1;
+        for (var p = 0; p < probes.length && hit < 0; p++) {
+          for (var i = 0; i < lines.length; i++) {
+            if (lines[i].indexOf(probes[p]) >= 0) { hit = i; break; }
+          }
+        }
+        if (hit >= 0) {
+          var s = Math.max(1, hit - 18);
+          var e = Math.min(lines.length, hit + 35);
+          return '==== SLICE: ' + ff + ' (L' + s + '-L' + e + ' / ' + lines.length + 'L) ====\n' + lines.slice(s - 1, e).join('\n');
+        }
+        return '==== SLICE: ' + ff + ' (L1-L' + Math.min(lines.length, 60) + ' / ' + lines.length + 'L) ====\n' + lines.slice(0, 60).join('\n');
+      }
+      return origSliceFail(src, failOld);
+    };
+    window.__v5Ctx.__mpFailWrapped = true;
+  }
+
+  // Upgrade updateStatusBar to reflect active file + dirty file count in multi-file repos
+  if (typeof window.updateStatusBar === 'function' && !window.updateStatusBar.__mpWrapped) {
+    var origStatus = window.updateStatusBar;
+    window.updateStatusBar = function () {
+      var vfs = window.__vfs;
+      if (vfs && vfs.repo && vfs.isMultiFile()) {
+        var sr = document.getElementById('statusRight');
+        if (sr) {
+          var lines = window.sourceContent ? window.sourceContent.split('\n').length : 0;
+          var dirtyN = vfs.getDirtyPaths().length;
+          var badge = vfs.adapter === 'android-apk' ? 'APK' : (vfs.adapter === 'node-render' ? 'RENDER' : 'MULTI');
+          sr.textContent = '📄 [' + badge + '] ' + (vfs.activeFile || vfs.repo) + ' · ' + lines + 'L' + (dirtyN ? (' · ' + dirtyN + ' dirty') : '') + ' · ↩ ' + vfs.undoStack.length + ' | ↪ ' + vfs.redoStack.length;
+        }
+        return;
+      }
+      return origStatus();
+    };
+    window.updateStatusBar.__mpWrapped = true;
+  }
+
+  // Wire multi-file Undo / Redo buttons in capture phase
+  function hookUndoRedo() {
+    var uBtn = document.getElementById('undoBtn');
+    var rBtn = document.getElementById('redoBtn');
+    if (uBtn && !uBtn.__mpHooked) {
+      uBtn.__mpHooked = true;
+      uBtn.addEventListener('click', function (e) {
+        var vfs = window.__vfs;
+        if (vfs && vfs.isMultiFile() && vfs.undoStack.length > 0) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (undoMultiFile(vfs) && typeof window.toast === 'function') window.toast('↩ Multi-file Undo applied');
+        }
+      }, true);
+    }
+    if (rBtn && !rBtn.__mpHooked) {
+      rBtn.__mpHooked = true;
+      rBtn.addEventListener('click', function (e) {
+        var vfs = window.__vfs;
+        if (vfs && vfs.isMultiFile() && vfs.redoStack.length > 0) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (redoMultiFile(vfs) && typeof window.toast === 'function') window.toast('↪ Multi-file Redo applied');
+        }
+      }, true);
+    }
+  }
+
+  // Wire #pasteAndProcessBtn in capture phase
+  var mpPassThrough = false;
+
+  function hookPasteAndProcess() {
+    var btn = document.getElementById('pasteAndProcessBtn');
+    if (!btn || btn.__mpHooked) return;
+    btn.__mpHooked = true;
+
+    btn.addEventListener('click', async function (e) {
+      if (mpPassThrough) return;
+      var vfs = window.__vfs;
+      if (!vfs || !vfs.repo) return; // local file mode — use native handler
+
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      if (window.__v5PendingReply && window.__v5PendingReply.payload) {
+        var pend = window.__v5PendingReply;
+        try {
+          window.isInternalCopy = true;
+          window.lastClip = pend.payload;
+          if (window.__apMarkSeen) window.__apMarkSeen(pend.payload);
+          await window.__copyText(pend.payload);
+          window.__v5PendingReply = null;
+          setTimeout(function () { window.isInternalCopy = false; }, 1500);
+          if (typeof window.toast === 'function') window.toast('📥 Pull hop ' + pend.hopLabel + ' copied — paste into AI', 3500);
+          return;
+        } catch (ep) { window.isInternalCopy = false; }
+      }
+
+      var text = '';
+      try {
+        if (window.AndroidClipboard && typeof window.AndroidClipboard.read === 'function') {
+          text = window.AndroidClipboard.read();
+        } else {
+          text = await navigator.clipboard.readText();
+        }
+      } catch (err) {
+        if (typeof window.toast === 'function') window.toast('❌ Couldn\'t read clipboard — copy the AI reply first');
+        return;
+      }
+
+      if (!text || !text.trim()) {
+        if (typeof window.toast === 'function') window.toast('⚠️ Clipboard is empty');
+        return;
+      }
+
+      // Check V5 NEED_USER / PULL before block parsing
+      if (window.__v5Ctx && text.indexOf(TOK_SPLIT) < 0 && !/^[ \t]*={2,}\s*(?:DELETE\s*:|FILE\s*:[^\n]*\((?:DELETE|REMOVE)\))/im.test(text)) {
+        if (window.__v5Ctx.hasNeedUser(text)) {
+          if (typeof window.toast === 'function') window.toast('⏸ AI needs your input before patching', 5000);
+          if (window.__patchLoop) window.__patchLoop.holdError(35, '⏸ AI needs clarification');
+          return;
+        }
+        var mpPull = window.__v5Ctx.parsePull(text);
+        if (mpPull.ok) {
+          await window.__v5Ctx.handlePull(mpPull, text, true);
+          return;
+        }
+      }
+
+      var blocks = parseMultiFileBlocks(text, vfs.activeFile || window.ghFilePath || 'index.html');
+      var useMulti = vfs.isMultiFile() || blocks.some(function (b) {
+        return b.op !== 'modify' || (b.file && b.file !== vfs.activeFile);
+      });
+
+      // Preserve 100% untouched native pipeline for pure single-HTML repos
+      if (!useMulti) {
+        var prevBridge = window.AndroidClipboard;
+        window.AndroidClipboard = { read: function () { return text; } };
+        mpPassThrough = true;
+        try { btn.click(); }
+        finally {
+          mpPassThrough = false;
+          if (prevBridge === undefined) delete window.AndroidClipboard;
+          else window.AndroidClipboard = prevBridge;
+        }
+        return;
+      }
+
+      window.lastClip = text;
+      if (window.__apMarkSeen) window.__apMarkSeen(text);
+      if (typeof window.addToHistory === 'function') window.addToHistory(text);
+      try { var eo = document.getElementById('errOverlay'); if (eo) eo.style.display = 'none'; } catch (e3) {}
+
+      var ind = document.getElementById('bridgeIndicator');
+      if (ind) { ind.textContent = '📋 Multi-Patching…'; ind.className = 'receiving'; }
+
+      if (!blocks.length) {
+        if (window.__patchLoop) window.__patchLoop.holdError(40, '❌ No valid multi-file patch in clipboard');
+        if (ind) { ind.textContent = '📋 Patch: Ready'; ind.className = ''; }
+        if (typeof window.showErr === 'function') {
+          window.showErr('No valid patch found in clipboard.\n\nExpected format:\n==== FILE: path/to/file ====\nOLD code\n===SPLIT===\nNEW code\n\nSeparate multiple edits with ===BLOCK===.');
+        }
+        return;
+      }
+
+      if (window._patchGuardBusy) {
+        if (typeof window.toast === 'function') window.toast('⏳ Previous patch is still verifying…', 3000);
+        return;
+      }
+      window._patchGuardBusy = true;
+
+      try {
+        if (window.__patchLoop) {
+          window.__patchLoop.set(52, '🔍 Validating multi-file patch (' + blocks.length + ' block' + (blocks.length > 1 ? 's' : '') + ')…', { phase: 'validate' });
+        }
+
+        vfs.syncMirrorFromSource();
+        var dry = dryRunMultiFilePatch(blocks, vfs);
+        if (!dry.ok) {
+          if (dry.failFile) window._failFile = dry.failFile;
+          if (dry.failOld) window._failOld = dry.failOld;
+          if (ind) { ind.textContent = '📋 Patch: Ready'; ind.className = ''; }
+          if (window.__patchLoop) window.__patchLoop.holdError(40, '❌ Multi-file patch blocked — click Copy Error');
+          if (typeof window.showErr === 'function') window.showErr(dry.err);
+          if (typeof window.toast === 'function') window.toast('🚫 Multi-file patch blocked — zero files changed', 5000);
+          return;
+        }
+
+        var committed = commitStagedToVfs(dry, vfs);
+        if (typeof window.render === 'function') window.render(window.sourceContent);
+
+        window.pendingOldCode = null;
+        window._failFile = '';
+        if (window.__v5Ctx) window.__v5Ctx.invalidateSlices();
+        if (window._autoRearm) window._autoRearm();
+        window._nutsErrTries = 0;
+
+        var targetRepo = window.ghCurrentRepo;
+        var fileListStr = committed.touchedPaths.length <= 3
+          ? committed.touchedPaths.join(', ')
+          : (committed.touchedPaths.slice(0, 2).join(', ') + ' +' + (committed.touchedPaths.length - 2) + ' more');
+
+        var canAutoPush = !!(window.ghToken && targetRepo && window._loadedRepo && window._loadedRepo === targetRepo);
+        if (canAutoPush) {
+          clearTimeout(window._nutsPushTimer);
+          var blockCount = blocks.length;
+          var touchedCount = committed.touchedCount;
+          var runPush = async function () {
+            if (window.ghCurrentRepo !== targetRepo || window._loadedRepo !== targetRepo) return;
+            if (ind) ind.textContent = '⬆ Atomic Pushing…';
+            var ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
+            var pushed = await window.ghPushFile('Atomic patch (' + touchedCount + ' file' + (touchedCount > 1 ? 's' : '') + ', ' + blockCount + ' block' + (blockCount > 1 ? 's' : '') + ': ' + fileListStr + ') — ' + ts);
+            if (ind) { ind.textContent = '📋 Patch: Ready'; ind.className = pushed ? 'active' : ''; }
+            if (pushed) {
+              var stL = document.getElementById('statusLeft');
+              if (stL) stL.textContent = '🚀 Verified & Atomic-Pushed (' + touchedCount + ' file' + (touchedCount > 1 ? 's' : '') + ') @ ' + new Date().toLocaleTimeString();
+            }
+          };
+
+          if (window.__NUTS === true) {
+            if (ind) { ind.textContent = '⏳ Push queued (15s)…'; ind.className = 'receiving'; }
+            if (window.__patchLoop) window.__patchLoop.set(66, 'Atomic push queued (15s) for ' + touchedCount + ' file(s)…', { phase: 'push-wait', tempView: true });
+            if (typeof window.toast === 'function') window.toast('🥜 Patched ' + touchedCount + ' file(s) — atomic push in 15s', 3500);
+            window._nutsPushTimer = setTimeout(runPush, 15000);
+          } else {
+            if (ind) ind.textContent = '⬆ Atomic Pushing…';
+            if (window.__patchLoop) window.__patchLoop.set(68, 'Atomic pushing ' + touchedCount + ' file(s)…', { phase: 'push', tempView: true });
+            setTimeout(runPush, 0);
+          }
+        } else {
+          if (ind) { ind.textContent = '📋 Patch: Ready'; ind.className = 'active'; }
+          if (window.__patchLoop) window.__patchLoop.finish(100, '✅ Patched ' + committed.touchedCount + ' file(s) locally', false);
+          if (typeof window.toast === 'function') window.toast('⚡ Patched ' + committed.touchedCount + ' file(s): ' + fileListStr, 3200);
+        }
+      } finally {
+        window._patchGuardBusy = false;
+      }
+    }, true);
+  }
+
+  hookUndoRedo();
+  hookPasteAndProcess();
+})();
+</script>
+<!-- CMP_MULTIPATCH_END -->
+
 <!-- CMP_GATE_SCRIPT_START -->
 <script id="cmp-gate-script">
 (function () {
