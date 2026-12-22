@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -125,6 +125,7 @@
     "aur": "and"
   },
   "rules": [
+    "Preserve exact whitespace and indentation inside OLD blocks; never paraphrase.",
     "Use ==== FILE: <path> ====, non-empty OLD, ===SPLIT===, differing NEW, and ===END_PATCH===.",
     "Copy OLD verbatim from SOURCE_SLICES; never retype it.",
     "Copy OLD verbatim from SOURCE_SLICES; never retype or guess lines."
@@ -138,13 +139,13 @@
       "index.html": 8
     },
     "very": {
-      "index.html": 8
+      "index.html": 16
     },
     "good": {
-      "index.html": 8
+      "index.html": 16
     },
     "now": {
-      "index.html": 8
+      "index.html": 16
     }
   }
 }
