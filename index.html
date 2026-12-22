@@ -4545,10 +4545,18 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         reading = false;
         text = text || '';
         var isPatch = text.indexOf(SPLIT_MARK) >= 0;
-                if (!isPatch && lastSeen === null && inFrame && !window.__apPrimed) { window.__apPrimed = true; lastSeen = text; return; }
-                if (!isPatch && text === lastSeen) return;
-        lastSeen = text;
-        if ((!watching && !inFrame) || !text.trim()) return;
+                        if (!isPatch && lastSeen === null && inFrame && !window.__apPrimed) { window.__apPrimed = true; lastSeen = text; return; }
+                        if (!isPatch && text === lastSeen) return;
+                lastSeen = text;
+                if ((!watching && !inFrame) || !text.trim()) return;
+                if (isPatch) {
+                  var ownPayloadRe = /^\s*(?:PATCH\s+ERROR|PATCHING\s+SESSION\s+INIT|SINGLE-SHOT\s+NEURAL\s+PATCH\s+PAYLOAD|\[CMP\s+INTERNAL\s+SLICE|\[LITE\s+MODE:|\[INDEX\s+MODE:|\[Give\s+me\s+the\s+results\s+as\s+Combined\s+Find-and-Replace)/;
+                  if (ownPayloadRe.test(text) || text.indexOf(String.fromCharCode(8203, 8203, 8203)) >= 0) return;
+                  if (usedPatch() === patchKey(text)) return;
+                  rememberPatch(text);
+                  if (window.__CLIP_AUTO_APPLY !== false && window.__extApplyPatch) window.__extApplyPatch(text);
+                  return;
+                }
         if (/^\s*PATCH ERROR/.test(text) || text.indexOf('\u200B\u200B\u200B') >= 0 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0 || text.indexOf('[CMP INTERNAL SLICE') >= 0) return;
         if (window.__v5Ctx && window.__v5Ctx.hasNeedUser(text) && text.indexOf(SPLIT_MARK) < 0) {
           disarm('\u23F8 AI needs your input before patching');
