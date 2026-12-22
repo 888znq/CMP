@@ -14725,7 +14725,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var promptText = inp ? inp.value.trim() : '';
     var ls = getLightshotMarks();
     // Leave native flows completely untouched (Section 9)
-    if (e.shiftKey || STORE.getOff() || isNativePassthroughPrompt(promptText) || (!promptText && !(ls && ls.active))) {
+    if (e.shiftKey || STORE.getOff() || isNativePassthroughPrompt(promptText) || (ls && ls.active) || window.__shotInfo || (window.__mgVisualReport && window.__mgVisualReport()) || !promptText) {
       return;
     }
     e.preventDefault();
