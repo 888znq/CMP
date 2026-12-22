@@ -581,6 +581,7 @@ html body.compact-layout #controlBar #autoPatchBtn,
 html body.compact-layout #controlBar #payloadToggles,
 html body.compact-layout #controlBar #shotBtn,
 html body.compact-layout #controlBar #shotCopyBtn{display:none !important;}
+html body.compact-layout #controlBar #pasteAndProcessBtn:not(.need){display:none !important;}
 html body.compact-layout #controlBar{background:#2b1646 !important;}
 html body.compact-layout #controlBar #repoBar .repo-btn:nth-child(8n+1){background:#ff6b6b !important;}
 html body.compact-layout #controlBar #repoBar .repo-btn:nth-child(8n+2){background:#ff9f43 !important;}
@@ -4418,6 +4419,12 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var realFrame = (window.parent !== window);   // inside the extension pane = always armed; manual mode lasts one session only
     var watching = false, request = '', lastSeen = null, busy = false, reading = false, timer = null, armedTags = [];
     var basePlaceholder = box.placeholder;
+        var pendingCopy = null;   // the hidden patch button shows only while a slice is waiting to be copied
+        Object.defineProperty(window, '__v5PendingReply', {
+          configurable: true,
+          get: function () { return pendingCopy; },
+          set: function (v) { pendingCopy = v; document.getElementById('pasteAndProcessBtn').classList.toggle('need', !!v); }
+        });
     var css = document.createElement('style');
         css.textContent =
           'html body.compact-layout #controlBar #autoPatchBtn{display:none !important;}' +
