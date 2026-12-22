@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -125,6 +125,7 @@
     "aur": "and"
   },
   "rules": [
+    "Use ==== FILE: <path> ====, non-empty OLD, ===SPLIT===, differing NEW, and ===END_PATCH===.",
     "Copy OLD verbatim from SOURCE_SLICES; never retype it.",
     "Copy OLD verbatim from SOURCE_SLICES; never retype or guess lines."
   ],
