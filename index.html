@@ -10356,7 +10356,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   var UI_PREFIX  = 'app/src/main/assets/ui/';
   function isHotCosmeticFile(path) {
     var p = String(path || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    return p === THEME_PATH;
+    return p === THEME_PATH || p === 'app/src/main/assets/q_ui.json';
   }
   function isHotPushEligible(dirtyPaths, vfs) {
     if (!vfs || vfs.adapter !== 'android-apk') return false;
@@ -10418,13 +10418,15 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         uiErr = e;
       }
     }
-    if (themeOk || uiOk) {
+    var hasCfg = dirtyPaths.indexOf('app/src/main/assets/q_ui.json') >= 0;
+    if (themeOk || uiOk || hasCfg) {
       var prevMeta = (await fbGetJson('q_hot/meta.json')) || {};
       var nextMeta = {
         rev: now,
         themeRev: themeOk ? now : (prevMeta.themeRev || 0),
         uiRev: uiOk ? now : (prevMeta.uiRev || 0),
         sha: commitSha ? String(commitSha).slice(0, 7) : '',
+        cfg: hasCfg ? String(commitSha || '') : (prevMeta.cfg || ''),
         repo: vfs.repo || '',
         files: dirtyPaths.slice()
       };
@@ -10463,7 +10465,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
           var pushed = await origPush.apply(this, arguments);
           if (pushed && hot.length) {
             try {
-              await publishHotCacheToFirebase(hot, { repo: vfs.repo, files: hotSnap }, vfs.headSha || '');
+              await publishHotCacheToFirebase(hot, { repo: vfs.repo, files: hotSnap }, (window._lastPushMeta && window._lastPushMeta.commitSha) || vfs.headSha || '');
             } catch (e) {
               if (typeof window.toast === 'function') window.toast('⚠️ Git saved, but theme hot-push failed', 5500);
             }
@@ -13779,7 +13781,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         verifyLines.push(spec.ops[o4].id + ': ' + spec.ops[o4].accept.join('; '));
       }
     }
-    var primaryFile = fileList[0] || 'index.html';
+    var primaryFile = (spec.ops[0] && spec.ops[0].targets[0] && spec.ops[0].targets[0].file) || fileList[0] || 'index.html';
     var patchInstrLines = [
       'SINGLE-SHOT MODE: All required source slices are attached below. Do NOT ask for files in parts or multi-turn loops.',
       'Output ONE fenced code block: ==== FILE: ' + primaryFile + ' ====, unique OLD copied verbatim from [SOURCE_SLICES], ' + TOK_SPLIT + ', NEW.',
@@ -15538,6 +15540,44 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 })();
 </script>
 <!-- CMP_LOCAL_LEARN_END -->
+<script id="cmp-hot-first">
+// Every APK payload tells the AI to hot push when it can and build only when it must.
+(function () {
+  'use strict';
+  var FILES = ['app/src/main/assets/q_theme.json', 'app/src/main/assets/q_ui.json'];
+  function addRule(payload) {
+    var v = window.__vfs;
+    if (!payload || !v || v.adapter !== 'android-apk') return payload;
+    var have = FILES.filter(function (p) { return v.files[p] && !v.files[p].deleted; });
+    if (!have.length) return payload;
+    var body = String(payload).replace(/\u200B+$/, '');
+    var tail = String(payload).slice(body.length);
+    var rule = [
+      '[HOT_PUSH_FIRST - overrides the target file and mapping above]',
+      'An APK build is the last resort. First do the request by editing only q_theme.json (colours) and/or q_ui.json (native views).',
+      'q_ui.json is {"rules":[{"match":"exact on-screen text, or view class such as ArmedOrbView","text":"","color":"#RRGGBB","bg":"#RRGGBB","size":16,"scale":1.2,"hide":true}]}. Include only the keys needed.',
+      'The phone UI is native Kotlin; HTML/CSS under assets/ui has no effect on it.',
+      'Only if these two files cannot do it, edit Kotlin and say in one sentence why a build is needed. If part of the request can be hot pushed, say so.',
+      'Copy OLD verbatim from these files:'
+    ].concat(have.map(function (p) { return '==== SLICE: ' + p + ' ====\n' + v.files[p].content; })).join('\n');
+    return body + '\n\n' + rule + tail;
+  }
+  var N = window.NEIL;
+  if (N && N.compile) {
+    var compile = N.compile;
+    N.compile = function () {
+      var res = compile.apply(this, arguments);
+      if (res && res.payload) { res.payload = addRule(res.payload); res.payloadBody = res.payload.replace(/\u200B+$/, ''); }
+      return res;
+    };
+  }
+  var L = window.__CMP_LEARN;
+  if (L && L.buildSingleShotFallback) {
+    var fallback = L.buildSingleShotFallback;
+    L.buildSingleShotFallback = function () { return addRule(fallback.apply(this, arguments)); };
+  }
+})();
+</script>
 <!-- CMP_OFFLINE_BOOT -->
 <script id="cmp-offline-boot">try { localStorage.removeItem('aicompiler_gn_cfg'); } catch (e) {}</script>
 </body>
