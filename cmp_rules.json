@@ -1,1 +1,32 @@
-{"version":1,"synonyms":{},"rules":[],"symbolBoosts":{},"fileBoosts":{}}
+{
+  "version": 2,
+  "synonyms": {
+    "badlo": "change",
+    "badal do": "change",
+    "hatao": "remove",
+    "hata do": "remove",
+    "lagao": "add",
+    "jodo": "add",
+    "thik karo": "fix",
+    "sahi karo": "fix",
+    "kaam nahi kar raha": "not working",
+    "chal nahi raha": "not working",
+    "dikh nahi raha": "not visible",
+    "upar": "top",
+    "neeche": "bottom",
+    "bada": "bigger",
+    "chota": "smaller",
+    "rang": "color",
+    "hara": "green",
+    "laal": "red",
+    "neela": "blue",
+    "batan": "button",
+    "buton": "button",
+    "colour": "color"
+  },
+  "rules": [
+    "Copy OLD verbatim from SOURCE_SLICES; never retype it."
+  ],
+  "symbolBoosts": {},
+  "fileBoosts": {}
+}
