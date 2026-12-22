@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -153,6 +153,15 @@
     },
     "orb": {
       "app/src/main/java/com/q/app/ui/ArmedOrbView.kt": 32
+    },
+    "list": {
+      "index.html": 8
+    },
+    "single": {
+      "index.html": 8
+    },
+    "block": {
+      "index.html": 8
     }
   }
 }
