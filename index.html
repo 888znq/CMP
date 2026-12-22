@@ -1579,7 +1579,7 @@ html.in-pv #neilPop { display: none !important; }
 <script>(function () { if (window.parent !== window || (window.AndroidClipboard && typeof window.AndroidClipboard.read === 'function')) { document.body.classList.add('ap-auto'); } })();</script>
 <div id="bridgeIndicator" data-ap="1">📋 Patch: Ready</div>
 
-<iframe id="preview" sandbox="allow-scripts allow-same-origin allow-modals allow-forms allow-popups"></iframe>
+<iframe id="preview" allow="clipboard-read; clipboard-write" sandbox="allow-scripts allow-same-origin allow-modals allow-forms allow-popups"></iframe>
 <textarea id="codeView" spellcheck="false" placeholder="Raw code goes here..."></textarea>
 
 <div id="fring"></div>
@@ -4757,7 +4757,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         : 'Auto-patch ON — press ▲ with your prompt to start. Click for manual mode';
     }
 
-    function readClip() {
+    function readClip(pvWin, allowFocusBounce, clickedEl) {
       try {
         if (window.AndroidClipboard && typeof window.AndroidClipboard.read === 'function') {
           return Promise.resolve(window.AndroidClipboard.read());
@@ -4770,7 +4770,34 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
             throw extErr;
           });
         }
-        return navigator.clipboard.readText();
+        var readOuter = function () {
+          if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+            return Promise.reject(new Error('clipboard unavailable'));
+          }
+          return navigator.clipboard.readText().catch(function (outerErr) {
+            if (!allowFocusBounce) throw outerErr;
+            var isEditable = !!(clickedEl && (
+              clickedEl.isContentEditable ||
+              /^(INPUT|TEXTAREA|SELECT)$/i.test(String(clickedEl.tagName || ''))
+            ));
+            try { window.focus(); } catch (eF) {}
+            return navigator.clipboard.readText().then(function (txt) {
+              if (isEditable && txt && txt.indexOf(SPLIT_MARK) < 0 && clickedEl && typeof clickedEl.focus === 'function') {
+                try { clickedEl.focus(); } catch (eR) {}
+              }
+              return txt;
+            }, function (err2) {
+              if (isEditable && clickedEl && typeof clickedEl.focus === 'function') {
+                try { clickedEl.focus(); } catch (eR2) {}
+              }
+              throw err2;
+            });
+          });
+        };
+        if (pvWin && pvWin.navigator && pvWin.navigator.clipboard && typeof pvWin.navigator.clipboard.readText === 'function') {
+          return pvWin.navigator.clipboard.readText().catch(readOuter);
+        }
+        return readOuter();
       } catch (e1) { return Promise.reject(e1); }
     }
 
@@ -4816,14 +4843,22 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       }, 100);
     }
 
-    function check() {
-      // clipboard check also runs inside the extension: copy @parts or a patch, then tap this pane
-            if (!on || (!watching && !inFrame) || busy || reading || !sourceContent) return;
+    function check(fromPreview, pvWinArg, pvTarget) {
+      // clipboard check also runs inside the extension & preview iframe: copy @parts or a patch, then tap anywhere on CMP
+      if (!on || (!watching && !inFrame) || busy || reading || !sourceContent) return;
       var bridge = !!(window.AndroidClipboard && typeof window.AndroidClipboard.read === 'function');
-      if (!bridge && !realFrame && !document.hasFocus()) return;
+      var pvEl = document.getElementById('preview');
+      var pvWin = pvWinArg || null;
+      var pvFocused = false;
+      try {
+        if (!pvWin && pvEl && pvEl.contentWindow) pvWin = pvEl.contentWindow;
+        pvFocused = !!(pvWin && pvWin.document && typeof pvWin.document.hasFocus === 'function' && pvWin.document.hasFocus());
+      } catch (ePv) { pvWin = null; }
+      var hasAnyFocus = document.hasFocus() || pvFocused || !!fromPreview;
+      if (!bridge && !realFrame && !hasAnyFocus) return;
       reading = true;
-            setTimeout(function () { reading = false; }, 3000);
-            readClip().then(function (text) {
+      setTimeout(function () { reading = false; }, 3000);
+      readClip(pvFocused || fromPreview ? pvWin : null, !!fromPreview, pvTarget || null).then(function (text) {
         reading = false;
         text = text || '';
         if (lastSeen === null && inFrame && !window.__apPrimed) { window.__apPrimed = true; lastSeen = text; return; }
@@ -4917,6 +4952,31 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       check();
     }, true);
     window.addEventListener('focus', function () { check(); setTimeout(check, 150); });
+    window.__apCheckNow = function () { check(false); };
+
+    function attachPreviewClipBridge() {
+      var pv = document.getElementById('preview');
+      if (!pv) return;
+      try {
+        var pw = pv.contentWindow;
+        var pd = pv.contentDocument;
+        if (!pw || !pd || pd.__cmpClipBound) return;
+        pd.__cmpClipBound = true;
+        var onPvTap = function (ev) {
+          check(true, pw, ev && ev.target ? ev.target : null);
+        };
+        pd.addEventListener('pointerdown', onPvTap, true);
+        pd.addEventListener('click', onPvTap, true);
+        pd.addEventListener('touchstart', onPvTap, true);
+        pw.addEventListener('focus', function () { check(true, pw, null); });
+      } catch (eBind) {}
+    }
+    var pvFrame = document.getElementById('preview');
+    if (pvFrame && !pvFrame.__cmpClipLoadBound) {
+      pvFrame.__cmpClipLoadBound = true;
+      pvFrame.addEventListener('load', attachPreviewClipBridge);
+      attachPreviewClipBridge();
+    }
     paintBtn();
   })();
 
