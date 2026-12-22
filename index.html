@@ -6113,16 +6113,9 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 </script>
 <!-- ── PWA Configuration: Service Worker Registration ── -->
 <script>
-  if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.getRegistrations().then((regs) => {
-          regs.forEach((r) => { r.unregister(); });
-        }).catch(() => {});
-        if (window.caches && caches.keys) {
-          caches.keys().then((ks) => { ks.forEach((k) => { caches.delete(k); }); }).catch(() => {});
-        }
-      });
-    }
+  if ('serviceWorker' in navigator && window.parent === window) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+  }
 </script>
 <!-- CMP_VFS_START -->
 <script id="cmp-vfs-core">
