@@ -4450,14 +4450,6 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         if (window.AndroidClipboard && typeof window.AndroidClipboard.read === 'function') {
           return Promise.resolve(window.AndroidClipboard.read());
         }
-        if (inFrame && window.__extRead) {
-          return window.__extRead().catch(function (extErr) {
-            if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
-              return navigator.clipboard.readText();
-            }
-            throw extErr;
-          });
-        }
         var readOuter = function () {
           if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
             return Promise.reject(new Error('clipboard unavailable'));
@@ -4482,10 +4474,11 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
             });
           });
         };
-        if (pvWin && pvWin.navigator && pvWin.navigator.clipboard && typeof pvWin.navigator.clipboard.readText === 'function') {
-          return pvWin.navigator.clipboard.readText().catch(readOuter);
-        }
-        return readOuter();
+        var direct = pvWin && pvWin.navigator && pvWin.navigator.clipboard && typeof pvWin.navigator.clipboard.readText === 'function'
+                  ? pvWin.navigator.clipboard.readText().catch(readOuter)
+                  : readOuter();
+                if (window.parent === window || !window.__extRead) return direct;
+                return direct.then(function (txt) { return txt || window.__extRead(); }, function () { return window.__extRead(); });
       } catch (e1) { return Promise.reject(e1); }
     }
     function isKnownTag(tag) {
@@ -4544,8 +4537,9 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       readClip(pvFocused || fromPreview ? pvWin : null, !!fromPreview, pvTarget || null).then(function (text) {
         reading = false;
         text = text || '';
-        if (lastSeen === null && inFrame && !window.__apPrimed) { window.__apPrimed = true; lastSeen = text; return; }
-        if (text === lastSeen) return;
+        var isPatch = text.indexOf(SPLIT_MARK) >= 0;
+                if (!isPatch && lastSeen === null && inFrame && !window.__apPrimed) { window.__apPrimed = true; lastSeen = text; return; }
+                if (!isPatch && text === lastSeen) return;
         lastSeen = text;
         if ((!watching && !inFrame) || !text.trim()) return;
         if (/^\s*PATCH ERROR/.test(text) || text.indexOf('\u200B\u200B\u200B') >= 0 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0 || text.indexOf('[CMP INTERNAL SLICE') >= 0) return;
@@ -4554,7 +4548,12 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
           if (window.__patchLoop) window.__patchLoop.fail('\u23F8 AI needs clarification');
           return;
         }
-        if (text.indexOf(SPLIT_MARK) >= 0) { if (inFrame) { if (window.__CLIP_AUTO_APPLY !== false && window.__extApplyPatch) window.__extApplyPatch(text); return; } disarm('\u2705 Patch received \u2014 auto-patch finished. Press \u2318 to apply.'); return; }
+        if (text.indexOf(SPLIT_MARK) >= 0) {
+                  if (usedPatch() === patchKey(text)) return;
+                  rememberPatch(text);
+                  if (window.__CLIP_AUTO_APPLY !== false && window.__extApplyPatch) window.__extApplyPatch(text);
+                  return;
+                }
         if (window.__v5Ctx) {
           var v5Pull = window.__v5Ctx.parsePull(text);
           if (v5Pull.ok) { window.__v5Ctx.handlePull(v5Pull, text, true); return; }
@@ -4612,7 +4611,14 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         toast('⚡ Auto-patch ON — type your prompt and press ▲');
       }
     });
-    window.__apMarkSeen = function (t) { lastSeen = String(t || ''); if (lastSeen) window.__apPrimed = true; };
+    function patchKey(t) {
+          var s = String(t).replace(/\r/g, '').trim(), h = 0, i;
+          for (i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+          return ((window.__vfs && window.__vfs.repo) || '') + ':' + s.length + ':' + h;
+        }
+        function usedPatch() { try { return localStorage.getItem('aicompiler_lastPatch'); } catch (e) { return null; } }
+        function rememberPatch(t) { try { localStorage.setItem('aicompiler_lastPatch', patchKey(t)); } catch (e) {} }
+        window.__apMarkSeen = function (t) { lastSeen = String(t || ''); if (lastSeen) window.__apPrimed = true; if (lastSeen.indexOf(SPLIT_MARK) >= 0) rememberPatch(lastSeen); };
     box.addEventListener('input', function () {
       if (window.__patchLoop && window.__patchLoop.draft) {
         window.__patchLoop.draft(box.value.trim().length > 0);
@@ -7595,7 +7601,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         if (typeof window.toast === 'function') window.toast('⚠️ Clipboard is empty');
         return;
       }
-      // Check V5 NEED_USER / PULL before block parsing
+      if (window.__apMarkSeen) window.__apMarkSeen(text);
+            // Check V5 NEED_USER / PULL before block parsing
       if (window.__v5Ctx && text.indexOf(TOK_SPLIT) < 0 && !/^[ \t]*={2,}\s*(?:DELETE\s*:|FILE\s*:[^\n]*\((?:DELETE|REMOVE)\))/im.test(text)) {
         if (window.__v5Ctx.hasNeedUser(text)) {
           if (typeof window.toast === 'function') window.toast('⏸ AI needs your input before patching', 5000);
