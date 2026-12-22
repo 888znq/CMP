@@ -3707,7 +3707,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
     function parsePullRequest(rawText) {
       var raw = String(rawText || '').replace(/\r\n/g, '\n');
-      if (/^[ \t]*(?:\[CMP INTERNAL SLICE|\[EXTOS INTERNAL SLICE|PATCHING SESSION INIT \(MAP)/m.test(raw)) {
+      if (/^[ \t]*(?:\[CMP INTERNAL SLICE|\[EXTOS INTERNAL SLICE|PATCHING SESSION INIT \(MAP|SINGLE-SHOT NEURAL PATCH PAYLOAD)/m.test(raw)) {
         return { ok: false, hasExplicitEnd: false, specs: [] };
       }
       if (raw.indexOf(TOK_PULL) < 0) return { ok: false, hasExplicitEnd: false, specs: [] };
@@ -4017,7 +4017,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       },
       hasNeedUser: function (txt) {
         var s = String(txt || '');
-        if (/PATCHING SESSION INIT \(MAP/i.test(s)) return false;
+        if (/PATCHING SESSION INIT \(MAP|SINGLE-SHOT NEURAL PATCH PAYLOAD/i.test(s)) return false;
         return new RegExp('^[ \\t]*' + TOK_NEED_USER + '[ \\t]*$', 'm').test(s);
       },
             registerSentSlices: function (slices, turnTag) {
@@ -4762,7 +4762,15 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         if (window.AndroidClipboard && typeof window.AndroidClipboard.read === 'function') {
           return Promise.resolve(window.AndroidClipboard.read());
         }
-        return (inFrame && window.__extRead) ? window.__extRead() : navigator.clipboard.readText();
+        if (inFrame && window.__extRead) {
+          return window.__extRead().catch(function (extErr) {
+            if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+              return navigator.clipboard.readText();
+            }
+            throw extErr;
+          });
+        }
+        return navigator.clipboard.readText();
       } catch (e1) { return Promise.reject(e1); }
     }
 
@@ -4822,7 +4830,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         if (text === lastSeen) return;
         lastSeen = text;
         if ((!watching && !inFrame) || !text.trim()) return;
-        if (/^\s*PATCH ERROR/.test(text) || text.indexOf('\u200B\u200B\u200B') >= 0 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('[CMP INTERNAL SLICE') >= 0) return;
+        if (/^\s*PATCH ERROR/.test(text) || text.indexOf('\u200B\u200B\u200B') >= 0 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0 || text.indexOf('[CMP INTERNAL SLICE') >= 0) return;
         if (window.__v5Ctx && window.__v5Ctx.hasNeedUser(text) && text.indexOf(SPLIT_MARK) < 0) {
           disarm('\u23F8 AI needs your input before patching');
           if (window.__patchLoop) window.__patchLoop.fail('\u23F8 AI needs clarification');
@@ -4853,7 +4861,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
           window._apTags = [];
             armedTags = [];
       watching = true;
-      lastSeen = null;
+      lastSeen = lastClip || null;
+      if (lastSeen) window.__apPrimed = true;
       busy = false;
       box.value = '';
       paintBtn();
@@ -4888,7 +4897,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       }
     });
 
-    window.__apMarkSeen = function (t) { lastSeen = String(t || ''); };
+    window.__apMarkSeen = function (t) { lastSeen = String(t || ''); if (lastSeen) window.__apPrimed = true; };
     box.addEventListener('input', function () {
       if (window.__patchLoop && window.__patchLoop.draft) {
         window.__patchLoop.draft(box.value.trim().length > 0);
@@ -4899,11 +4908,15 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       if (ev && ev.target && ev.target.closest && ev.target.closest('#pasteAndProcessBtn, #payloadBtn, #errCopyBtn')) return;
       check(); setTimeout(check, 200);
     }, true);
+    window.addEventListener('click', function (ev) {
+      if (ev && ev.target && ev.target.closest && ev.target.closest('#pasteAndProcessBtn, #payloadBtn, #errCopyBtn')) return;
+      check();
+    }, true);
     window.addEventListener('touchstart', function (ev) {
       if (ev && ev.target && ev.target.closest && ev.target.closest('#pasteAndProcessBtn, #payloadBtn, #errCopyBtn')) return;
       check();
     }, true);
-    window.addEventListener('focus', check);
+    window.addEventListener('focus', function () { check(); setTimeout(check, 150); });
     paintBtn();
   })();
 
@@ -5129,7 +5142,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
           return;
         }
       }
-      if (text.length > 4000 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0) return;
+      if (text.length > 4000 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0) return;
       var found = (text.match(/@[\w$-]+/g) || []).filter(function (t, i, a) {
         return a.indexOf(t) === i && isKnownTag(t);
       });
@@ -15834,6 +15847,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       }
       window._payloadSeq = (window._payloadSeq || 0) + 1;
       setTimeout(function () { window.isInternalCopy = false; }, 1500);
+      if (window._autoArm) window._autoArm(rawPrompt);
       if (window.__apMarkSeen) window.__apMarkSeen(payload);
       if (window.__patchLoop) {
         window.__patchLoop.start(22, sent ? '⚡ NEIL payload sent to AI…' : '⚡ NEIL payload copied — paste into AI…', { phase: 'code' });
@@ -15843,7 +15857,6 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       }
       var stL = document.getElementById('statusLeft');
       if (stL) stL.textContent = toastMsg || '⚡ NEIL payload copied — paste into AI';
-      if (window._autoArm) window._autoArm(rawPrompt);
       return true;
     } catch (err) {
       window.isInternalCopy = false;
