@@ -7621,7 +7621,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       });
       // Preserve 100% untouched native pipeline for pure single-HTML repos
       if (!useMulti) {
-        var prevBridge = window.AndroidClipboard;
+        await null; var prevBridge = window.AndroidClipboard;
         window.AndroidClipboard = { read: function () { return text; } };
         mpPassThrough = true;
         try { btn.click(); }
