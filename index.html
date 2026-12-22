@@ -6510,7 +6510,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
   var DB_NAME = 'cmp_vfs_sha_cache_v1';
   var DB_STORE = 'blobs';
-  var MAX_EAGER_BYTES = 450000;
+  var MAX_EAGER_BYTES = 900000;
   var FETCH_CONCURRENCY = 8;
 
   var IGNORE_DIR_RE = /(?:^|\/)(?:node_modules|\.git|build|\.gradle|dist|\.idea|\.next|__pycache__|target)\//i;
@@ -11170,7 +11170,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
   function isHotCosmeticFile(path) {
     var p = String(path || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    return p === THEME_PATH || p.indexOf(UI_PREFIX) === 0;
+    return p === THEME_PATH;
   }
 
   function isHotPushEligible(dirtyPaths, vfs) {
@@ -11277,7 +11277,21 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         if (typeof vfs.syncMirrorFromSource === 'function') vfs.syncMirrorFromSource();
         var dirty = vfs.getDirtyPaths ? vfs.getDirtyPaths() : [];
         if (!isHotPushEligible(dirty, vfs)) {
-          return await origPush.apply(this, arguments);
+          // Mixed patch: build as usual, but still hot-push eligible files so an old cached copy cannot override the new APK
+          var hot = vfs.adapter === 'android-apk' ? dirty.filter(function (p) {
+            return isHotCosmeticFile(p) && vfs.files[p] && !vfs.files[p].deleted;
+          }) : [];
+          var hotSnap = Object.create(null);
+          hot.forEach(function (p) { hotSnap[p] = { content: vfs.files[p].content }; });
+          var pushed = await origPush.apply(this, arguments);
+          if (pushed && hot.length) {
+            try {
+              await publishHotCacheToFirebase(hot, { repo: vfs.repo, files: hotSnap }, vfs.headSha || '');
+            } catch (e) {
+              if (typeof window.toast === 'function') window.toast('⚠️ Git saved, but theme hot-push failed', 5500);
+            }
+          }
+          return pushed;
         }
 
         // Snapshot contents BEFORE origPush clears dirty flags
