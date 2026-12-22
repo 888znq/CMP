@@ -15942,6 +15942,131 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 </script>
 <!-- CMP_NEIL_P3_END -->
 
+<!-- CMP_LOCAL_LEARN_START -->
+<script id="cmp-local-learn">
+(function () {
+  var KEY = 'cmp_rules_cache', API = 'https://api.github.com/repos/888znq/CMP/contents/cmp_rules.json';
+  var SYN = { 'badlo': 'change', 'badal do': 'change', 'hatao': 'remove', 'hata do': 'remove', 'lagao': 'add', 'jodo': 'add',
+    'thik karo': 'fix', 'sahi karo': 'fix', 'kaam nahi kar raha': 'not working', 'chal nahi raha': 'not working',
+    'dikh nahi raha': 'not visible', 'upar': 'top', 'neeche': 'bottom', 'bada': 'bigger', 'chota': 'smaller', 'rang': 'color',
+    'hara': 'green', 'laal': 'red', 'neela': 'blue', 'batan': 'button', 'buton': 'button', 'colour': 'color' };
+  var ADVICE = [
+    [/chunk not found/i, 'Copy OLD verbatim from SOURCE_SLICES; never retype it.'],
+    [/ambiguous/i, 'Add surrounding lines so each OLD block is unique.'],
+    [/low confidence/i, 'Do not paraphrase or reindent OLD blocks.'],
+    [/integrity|unclosed|xml|syntax/i, 'Close every bracket, tag and quote in NEW code.'],
+    [/malformed|empty|identical/i, 'Follow the patch format exactly; OLD and NEW must be non-empty and differ.']];
+  var rules, timer;
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function maps(a, b) {
+    var out = {};
+    [a || {}, b || {}].forEach(function (m) {
+      Object.keys(m).forEach(function (k) {
+        if (!has(out, k)) out[k] = {};
+        Object.keys(m[k]).forEach(function (s) { out[k][s] = Math.max(has(out[k], s) ? out[k][s] : 0, m[k][s]); });
+      });
+    });
+    return out;
+  }
+  function merge(a, b) {
+    return { version: Math.max(a.version || 1, b.version || 1), synonyms: Object.assign({}, SYN, a.synonyms, b.synonyms),
+      rules: (a.rules || []).concat(b.rules || []).filter(function (r, i, all) { return all.indexOf(r) === i; }).slice(0, 30),
+      symbolBoosts: maps(a.symbolBoosts, b.symbolBoosts), fileBoosts: maps(a.fileBoosts, b.fileBoosts) };
+  }
+  try { rules = merge(JSON.parse(localStorage.getItem(KEY)) || {}, {}); } catch (e) { rules = merge({}, {}); }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(rules)); } catch (e) {}
+    clearTimeout(timer); timer = setTimeout(push, 8000);
+  }
+  function learn(text) {
+    if (rules.rules.indexOf(text) >= 0) return;
+    rules.rules = [text].concat(rules.rules).slice(0, 30); save();
+  }
+  function push(retried) {
+    if (!window.ghToken) return;
+    var head = { Authorization: 'token ' + window.ghToken, Accept: 'application/vnd.github+json' };
+    fetch(API + '?ref=main&t=' + Date.now(), { headers: head }).then(function (r) { return r.ok ? r.json() : null; }).then(function (f) {
+      if (!f) return;
+      var remote = JSON.parse(decodeURIComponent(escape(atob(f.content.replace(/\s/g, '')))));
+      var base = merge(remote, {}), out = merge(remote, rules);
+      out.rules = rules.rules.filter(function (r) { return base.rules.indexOf(r) < 0; }).concat(base.rules).slice(0, 30);
+      function sig(o) { return JSON.stringify([o.rules, o.symbolBoosts, o.fileBoosts]); }
+      if (sig(out) === sig(base)) return;
+      out.version = base.version + 1;
+      var body = { message: 'chore(rules): learn [skip ci]', branch: 'main', sha: f.sha,
+        content: btoa(unescape(encodeURIComponent(JSON.stringify(out, null, 2)))) };
+      return fetch(API, { method: 'PUT', headers: head, body: JSON.stringify(body) })
+        .then(function (r) { if (r.status === 409 && retried !== true) push(true); });
+    }).catch(function () {});
+  }
+  fetch('https://raw.githubusercontent.com/888znq/CMP/main/cmp_rules.json?t=' + Date.now())
+    .then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j) rules = merge(rules, j); }).catch(function () {});
+  function normalize(t) {
+    Object.keys(rules.synonyms).sort(function (x, y) { return y.length - x.length; }).forEach(function (k) {
+      var re = new RegExp('(^|[^\\w.#-])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-]|\\.\\w)', 'gi');
+      t = t.replace(re, function (m, p) { return p + rules.synonyms[k]; });
+    });
+    return t;
+  }
+  var N = window.NEIL, compile = N && N.compile, ranker = N && N.ranker;
+  if (compile) N.compile = function (prompt, opts) {
+    var raw = String(prompt || ''), norm = raw;
+    try {
+      norm = normalize(raw);
+      ((opts && opts.runtimeErrors) || []).forEach(function (e) { learn('Preview runtime error seen: ' + String(e.message || e.msg || e).slice(0, 100)); });
+    } catch (e) {}
+    var res = compile.call(this, norm, opts);
+    if (res && typeof res.payload === 'string') try {
+      var p = res.payload, a = p.indexOf('[ORIGINAL_USER_INTENT]\n'), b = p.indexOf('\n\n[NEURAL_ENGINEERING_SPEC]');
+      if (a >= 0 && b > a) p = p.slice(0, a) + '[ORIGINAL_USER_INTENT]\n' + raw.slice(0, 800) + p.slice(b);
+      var c = p.lastIndexOf('[PATCH_INSTRUCTIONS]');
+      if (c >= 0 && rules.rules.length) p = p.slice(0, c) + '[LEARNED_CMP_RULES]\n- ' + rules.rules.slice(0, 8).join('\n- ') + '\n\n' + p.slice(c);
+      res.payload = p;
+    } catch (e) {}
+    return res;
+  };
+  if (ranker) N.ranker = function (spec, list) {
+    var out = ranker.call(this, spec, list);
+    try {
+      var q = String(spec.raw || '').toLowerCase();
+      [['symbolBoosts', 'symbol'], ['fileBoosts', 'file']].forEach(function (x) {
+        Object.keys(rules[x[0]]).forEach(function (k) {
+          var m = rules[x[0]][k];
+          if (q.indexOf(k) >= 0) out.forEach(function (c) { if (has(m, c[x[1]])) c.score += m[c[x[1]]]; });
+        });
+      });
+      out.sort(function (a, b) { return b.score - a.score; });
+    } catch (e) {}
+    return out;
+  };
+  var showErr = window.showErr;
+  if (typeof showErr === 'function') window.showErr = function (msg) {
+    try { var hit = ADVICE.filter(function (x) { return x[0].test(String(msg)); })[0]; if (hit) learn(hit[1]); } catch (e) {}
+    return showErr.apply(this, arguments);
+  };
+  var S = window.__NEIL_STORE;
+  if (S) {
+    var alias = S.saveAlias, feedback = S.recordPatchFeedback;
+    S.saveAlias = function (repo, phrase, symbol, n) {
+      try {
+        var k = String(phrase || '').toLowerCase().trim();
+        if (k && symbol) {
+          if (!has(rules.symbolBoosts, k)) rules.symbolBoosts[k] = {};
+          var m = rules.symbolBoosts[k];
+          m[symbol] = Math.min(60, (has(m, symbol) ? m[symbol] : 0) + 10 * (n || 1)); save();
+        }
+      } catch (e) {}
+      return alias.apply(this, arguments);
+    };
+    S.recordPatchFeedback = function () {
+      var r = feedback.apply(this, arguments);
+      try { if (r && r.misses && r.misses.length) learn('Earlier patch missed target: ' + r.misses.join(', ').slice(0, 100)); } catch (e) {}
+      return r;
+    };
+  }
+})();
+</script>
+<!-- CMP_LOCAL_LEARN_END -->
 <!-- CMP_OFFLINE_BOOT -->
 <script id="cmp-offline-boot">try { localStorage.removeItem('aicompiler_gn_cfg'); } catch (e) {}</script>
 </body>
