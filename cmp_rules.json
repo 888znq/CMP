@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 14,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -171,6 +171,15 @@
     },
     "silent": {
       "app/src/main/java/com/q/app/ShizukuShell.kt": 16
+    },
+    "sim": {
+      "index.html": 16
+    },
+    "bar": {
+      "index.html": 16
+    },
+    "some": {
+      "index.html": 16
     }
   }
 }
