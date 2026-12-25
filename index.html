@@ -3279,28 +3279,49 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       return ok;
     } catch (e) { return false; }
   };
-  window.__copyText = async function (text) {
-    try { await navigator.clipboard.writeText(text); return 'api'; } catch (e1) {}
-    if (window.__execCopy(text)) return 'exec';
-    if (window.parent !== window) {
-      var ack = false;
-      var onAck = function (e) {
-        if (e.source !== window.parent || !e.data || typeof e.data.copyResult !== 'boolean') return;
-        ack = true;
-        window.removeEventListener('message', onAck);
-        if (!e.data.copyResult) toast('❌ Extension could not copy (' + (e.data.why || 'blocked') + ')', 7000);
-      };
-      window.addEventListener('message', onAck);
-      window.parent.postMessage({ copyToClipboard: String(text) }, '*');
-      setTimeout(function () {
-        if (ack) return;
-        window.removeEventListener('message', onAck);
-        toast('⚠️ Extension did not answer: apply the index.js clipboard patch and reload the extension', 7000);
-      }, 2000);
-      return 'parent';
-    }
-    throw new Error('clipboard blocked in this page');
-  };
+  window.__copyText = async function (text, waitAck) {
+      try { await navigator.clipboard.writeText(text); return 'api'; } catch (e1) {}
+      if (window.__execCopy(text)) return 'exec';
+      if (window.parent !== window) {
+        if (waitAck) {
+          return await new Promise(function (resolve, reject) {
+            var done = false;
+            var timer = setTimeout(function () {
+              if (done) return;
+              done = true;
+              window.removeEventListener('message', onAckWait);
+              reject(new Error('extension copy timeout'));
+            }, 2000);
+            function onAckWait(e) {
+              if (e.source !== window.parent || !e.data || typeof e.data.copyResult !== 'boolean') return;
+              done = true;
+              clearTimeout(timer);
+              window.removeEventListener('message', onAckWait);
+              if (e.data.copyResult) resolve('parent');
+              else reject(new Error(e.data.why || 'blocked'));
+            }
+            window.addEventListener('message', onAckWait);
+            window.parent.postMessage({ copyToClipboard: String(text) }, '*');
+          });
+        }
+        var ack = false;
+        var onAck = function (e) {
+          if (e.source !== window.parent || !e.data || typeof e.data.copyResult !== 'boolean') return;
+          ack = true;
+          window.removeEventListener('message', onAck);
+          if (!e.data.copyResult) toast('❌ Extension could not copy (' + (e.data.why || 'blocked') + ')', 7000);
+        };
+        window.addEventListener('message', onAck);
+        window.parent.postMessage({ copyToClipboard: String(text) }, '*');
+        setTimeout(function () {
+          if (ack) return;
+          window.removeEventListener('message', onAck);
+          toast('⚠️ Extension did not answer: apply the index.js clipboard patch and reload the extension', 7000);
+        }, 2000);
+        return 'parent';
+      }
+      throw new Error('clipboard blocked in this page');
+    };
   // \u2500\u2500 EXTOS V5 Symbol Map + ===PULL=== / ===END_PULL=== Context Engine \u2500\u2500
   (function initV5ContextEngine() {
     var TOK_PULL      = '===' + 'PULL' + '===';
@@ -3498,11 +3519,11 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       }
       if (raw.indexOf(TOK_PULL) < 0) return { ok: false, hasExplicitEnd: false, specs: [] };
       var startRe = new RegExp('^[ \\t]*' + TOK_PULL + '[ \\t]*$', 'gm');
-      var endRe   = new RegExp('^[ \\t]*' + TOK_END_PULL + '[ \\t]*$', 'm');
-      raw = raw.replace(new RegExp('^[ \\t]*' + TOK_PULL + '[ \\t]+(.+?)[ \\t]+' + TOK_END_PULL + '[ \\t]*$', 'gm'), function (_, body) {
-        var split = body.replace(/(force:)?[ \t]+(?=(?:force:|grep:|#|:|[\w./-]+\.\w+(?=[:#\s]|$)))/g, function (m, f) { return f ? m : '\n'; });
-        return TOK_PULL + '\n' + split + '\n' + TOK_END_PULL;
-      });
+            var endRe   = new RegExp('^[ \\t]*' + TOK_END_PULL + '[ \\t]*$', 'm');
+            raw = raw.replace(new RegExp(TOK_PULL + '[ \\t]+(.+?)[ \\t]+' + TOK_END_PULL, 'g'), function (_, body) {
+              var split = body.replace(/(force:)?[ \t]+(?=(?:force:|grep:|#|:|[\w./-]+\.\w+(?=[:#\s]|$)))/g, function (m, f) { return f ? m : '\n'; });
+              return '\n' + TOK_PULL + '\n' + split + '\n' + TOK_END_PULL + '\n';
+            });
       var bodies = [];
       var hasExplicitEnd = false;
       var sm;
@@ -3699,57 +3720,77 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       return lines.join('\n');
     }
     async function handlePull(pullReq, rawText, fromClip) {
-      if (pullBusy || !sourceContent || !pullReq || !pullReq.ok) return false;
-      var sig = rawText.length + ':' + rawText.slice(0, 80) + ':' + rawText.slice(-80);
-      if (sig === lastPullSig && lastPullAt && (Date.now() - lastPullAt) < SAME_PULL_WINDOW_MS) return false;
-      pullBusy = true;
-      try {
-        pullHopCount++;
-        var repo = ghCurrentRepo || 'local';
-        var fp = cleanPath(ghFilePath || 'index.html') || 'index.html';
-        var replyMsg = '';
-        if (pullHopCount > MAX_PULL_HOPS) {
-          replyMsg = '[CMP INTERNAL SLICE CAP] Maximum pull hops (' + MAX_PULL_HOPS + ') reached for this task. Produce the final patch now using the code already in chat (==== FILE: ' + fp + ' ====, unique OLD, ' + TOK_SPLIT + ', NEW, and ' + TOK_END_PATCH + ' after the closing fence).';
-        } else {
-          var pullPct = Math.min(50, 22 + pullHopCount * 6);
-          if (window.__patchLoop) window.__patchLoop.set(pullPct, '\uD83D\uDCE5 Pull hop ' + pullHopCount + '/' + MAX_PULL_HOPS + '\u2026', { phase: 'pull' });
-          pullTurnCounter++;
-          var res = resolvePullSpecs(sourceContent, fp, pullReq.specs, 'pull#' + pullTurnCounter);
-          replyMsg = [
-            '[CMP INTERNAL SLICE #' + pullHopCount + '/' + MAX_PULL_HOPS + ' \u2014 ' + repo + ']',
-            res.text,
-            '',
-            'If you need another slice, emit ' + TOK_PULL + ' ... ' + TOK_END_PULL + ' in a fenced code block. Otherwise emit ONE fenced patch block (==== FILE: ' + fp + ' ====, unique OLD, ' + TOK_SPLIT + ', NEW) + ' + TOK_END_PATCH + '.'
-          ].join('\n');
-        }
-        var payload = replyMsg + '\u200B\u200B\u200B';
-        lastClip = payload;
-        var sent = window.__extSend ? window.__extSend(payload) : false;
-        var hopLabel = Math.min(pullHopCount, MAX_PULL_HOPS) + '/' + MAX_PULL_HOPS;
-        if (sent) {
-          lastPullSig = sig;
-          lastPullAt = Date.now();
-          if (window.__apMarkSeen) window.__apMarkSeen(payload);
-          toast('\uD83D\uDCE5 Pull hop ' + hopLabel + ' sent to AI', 2500);
-        } else {
-          var copiedOk = false;
-          try { await window.__copyText(payload); copiedOk = true; } catch (ce) {}
-          if (copiedOk) {
-            window.__v5PendingReply = null;
-            lastPullSig = sig;
-            lastPullAt = Date.now();
-            if (window.__apMarkSeen) window.__apMarkSeen(payload);
-            toast('\uD83D\uDCE5 Pull hop ' + hopLabel + ' copied \u2014 paste into AI', 3500);
-          } else {
-            window.__v5PendingReply = { payload: payload, hopLabel: hopLabel, sig: sig };
-            toast('\uD83D\uDCE5 Slice ready (' + hopLabel + ') \u2014 click \u2318 to copy & paste into AI', 5500);
+          if (pullBusy || !sourceContent || !pullReq || !pullReq.ok) return false;
+          var sig = rawText.length + ':' + rawText.slice(0, 80) + ':' + rawText.slice(-80);
+          var dedupMs = fromClip ? 2500 : SAME_PULL_WINDOW_MS;
+          if (window.__v5PendingReply && window.__v5PendingReply.sig === sig && fromClip) {
+            pullBusy = true;
+            try {
+              try { window.focus(); } catch (eF0) {}
+              var p0 = window.__v5PendingReply;
+              await window.__copyText(p0.payload, true);
+              window.__v5PendingReply = null;
+              lastPullSig = sig;
+              lastPullAt = Date.now();
+              if (window.__apMarkSeen) window.__apMarkSeen(p0.payload);
+              toast('\uD83D\uDCE5 Pull hop ' + p0.hopLabel + ' copied \u2014 paste into AI', 3500);
+              return true;
+            } catch (ce0) {
+              return false;
+            } finally {
+              pullBusy = false;
+            }
+          }
+          if (sig === lastPullSig && lastPullAt && (Date.now() - lastPullAt) < dedupMs) return false;
+          pullBusy = true;
+          try {
+            pullHopCount++;
+            var repo = ghCurrentRepo || 'local';
+            var fp = cleanPath(ghFilePath || 'index.html') || 'index.html';
+            var replyMsg = '';
+            if (pullHopCount > MAX_PULL_HOPS) {
+              replyMsg = '[CMP INTERNAL SLICE CAP] Maximum pull hops (' + MAX_PULL_HOPS + ') reached for this task. Produce the final patch now using the code already in chat (==== FILE: ' + fp + ' ====, unique OLD, ' + TOK_SPLIT + ', NEW, and ' + TOK_END_PATCH + ' after the closing fence).';
+            } else {
+              var pullPct = Math.min(50, 22 + pullHopCount * 6);
+              if (window.__patchLoop) window.__patchLoop.set(pullPct, '\uD83D\uDCE5 Pull hop ' + pullHopCount + '/' + MAX_PULL_HOPS + '\u2026', { phase: 'pull' });
+              pullTurnCounter++;
+              var res = resolvePullSpecs(sourceContent, fp, pullReq.specs, 'pull#' + pullTurnCounter);
+              replyMsg = [
+                '[CMP INTERNAL SLICE #' + pullHopCount + '/' + MAX_PULL_HOPS + ' \u2014 ' + repo + ']',
+                res.text,
+                '',
+                'If you need another slice, emit ' + TOK_PULL + ' ... ' + TOK_END_PULL + ' in a fenced code block. Otherwise emit ONE fenced patch block (==== FILE: ' + fp + ' ====, unique OLD, ' + TOK_SPLIT + ', NEW) + ' + TOK_END_PATCH + '.'
+              ].join('\n');
+            }
+            var payload = replyMsg + '\u200B\u200B\u200B';
+            lastClip = payload;
+            var sent = window.__extSend ? window.__extSend(payload) : false;
+            var hopLabel = Math.min(pullHopCount, MAX_PULL_HOPS) + '/' + MAX_PULL_HOPS;
+            if (sent) {
+              lastPullSig = sig;
+              lastPullAt = Date.now();
+              if (window.__apMarkSeen) window.__apMarkSeen(payload);
+              toast('\uD83D\uDCE5 Pull hop ' + hopLabel + ' sent to AI', 2500);
+            } else {
+              if (fromClip) { try { window.focus(); } catch (eF1) {} }
+              var copiedOk = false;
+              try { await window.__copyText(payload, true); copiedOk = true; } catch (ce) {}
+              if (copiedOk) {
+                window.__v5PendingReply = null;
+                lastPullSig = sig;
+                lastPullAt = Date.now();
+                if (window.__apMarkSeen) window.__apMarkSeen(payload);
+                toast('\uD83D\uDCE5 Pull hop ' + hopLabel + ' copied \u2014 paste into AI', 3500);
+              } else {
+                window.__v5PendingReply = { payload: payload, hopLabel: hopLabel, sig: sig };
+                toast('\uD83D\uDCE5 Slice ready (' + hopLabel + ') \u2014 click \u2318 to copy & paste into AI', 5500);
+              }
+            }
+            return true;
+          } finally {
+            pullBusy = false;
           }
         }
-        return true;
-      } finally {
-        pullBusy = false;
-      }
-    }
     function sliceAroundFail(src, failOld) {
       var fp = cleanPath(ghFilePath || 'index.html') || 'index.html';
       var norm = String(src || '').replace(/\r\n/g, '\n');
@@ -4542,37 +4583,41 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       reading = true;
       setTimeout(function () { reading = false; }, 3000);
       readClip(pvFocused || fromPreview ? pvWin : null, !!fromPreview, pvTarget || null).then(function (text) {
-        reading = false;
-        text = text || '';
-        var isPatch = text.indexOf(SPLIT_MARK) >= 0;
-                        if (!isPatch && lastSeen === null && inFrame && !window.__apPrimed) { window.__apPrimed = true; lastSeen = text; return; }
-                        if (!isPatch && text === lastSeen) return;
-                lastSeen = text;
-                if ((!watching && !inFrame) || !text.trim()) return;
-                if (isPatch) {
-                  var ownPayloadRe = /^\s*(?:PATCH\s+ERROR|PATCHING\s+SESSION\s+INIT|SINGLE-SHOT\s+NEURAL\s+PATCH\s+PAYLOAD|\[CMP\s+INTERNAL\s+SLICE|\[LITE\s+MODE:|\[INDEX\s+MODE:|\[Give\s+me\s+the\s+results\s+as\s+Combined\s+Find-and-Replace)/;
-                  if (ownPayloadRe.test(text) || text.indexOf(String.fromCharCode(8203, 8203, 8203)) >= 0) return;
-                  if (usedPatch() === patchKey(text)) return;
-                  rememberPatch(text);
-                  if (window.__CLIP_AUTO_APPLY !== false && window.__extApplyPatch) window.__extApplyPatch(text);
-                  return;
-                }
-        if (/^\s*PATCH ERROR/.test(text) || text.indexOf('\u200B\u200B\u200B') >= 0 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0 || text.indexOf('[CMP INTERNAL SLICE') >= 0) return;
-        if (window.__v5Ctx && window.__v5Ctx.hasNeedUser(text) && text.indexOf(SPLIT_MARK) < 0) {
-          disarm('\u23F8 AI needs your input before patching');
-          if (window.__patchLoop) window.__patchLoop.fail('\u23F8 AI needs clarification');
-          return;
-        }
-        if (text.indexOf(SPLIT_MARK) >= 0) {
-                  if (usedPatch() === patchKey(text)) return;
-                  rememberPatch(text);
-                  if (window.__CLIP_AUTO_APPLY !== false && window.__extApplyPatch) window.__extApplyPatch(text);
-                  return;
-                }
-        if (window.__v5Ctx) {
-          var v5Pull = window.__v5Ctx.parsePull(text);
-          if (v5Pull.ok) { window.__v5Ctx.handlePull(v5Pull, text, true); return; }
-        }
+              reading = false;
+              text = text || '';
+              var isPatch = text.indexOf(SPLIT_MARK) >= 0;
+              var v5PullEarly = (!isPatch && window.__v5Ctx) ? window.__v5Ctx.parsePull(text) : null;
+              var isPull = !!(v5PullEarly && v5PullEarly.ok);
+                              if (!isPatch && !isPull && lastSeen === null && inFrame && !window.__apPrimed) { window.__apPrimed = true; lastSeen = text; return; }
+                              if (!isPatch && !isPull && text === lastSeen) return;
+                      if (!isPull) lastSeen = text;
+                      if ((!watching && !inFrame) || !text.trim()) return;
+                      if (isPatch) {
+                        var ownPayloadRe = /^\s*(?:PATCH\s+ERROR|PATCHING\s+SESSION\s+INIT|SINGLE-SHOT\s+NEURAL\s+PATCH\s+PAYLOAD|\[CMP\s+INTERNAL\s+SLICE|\[LITE\s+MODE:|\[INDEX\s+MODE:|\[Give\s+me\s+the\s+results\s+as\s+Combined\s+Find-and-Replace)/;
+                        if (ownPayloadRe.test(text) || text.indexOf(String.fromCharCode(8203, 8203, 8203)) >= 0) return;
+                        if (usedPatch() === patchKey(text)) return;
+                        rememberPatch(text);
+                        if (window.__CLIP_AUTO_APPLY !== false && window.__extApplyPatch) window.__extApplyPatch(text);
+                        return;
+                      }
+              if (/^\s*PATCH ERROR/.test(text) || text.indexOf('\u200B\u200B\u200B') >= 0 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0 || text.indexOf('[CMP INTERNAL SLICE') >= 0) return;
+              if (window.__v5Ctx && window.__v5Ctx.hasNeedUser(text) && text.indexOf(SPLIT_MARK) < 0) {
+                disarm('\u23F8 AI needs your input before patching');
+                if (window.__patchLoop) window.__patchLoop.fail('\u23F8 AI needs clarification');
+                return;
+              }
+              if (text.indexOf(SPLIT_MARK) >= 0) {
+                        if (usedPatch() === patchKey(text)) return;
+                        rememberPatch(text);
+                        if (window.__CLIP_AUTO_APPLY !== false && window.__extApplyPatch) window.__extApplyPatch(text);
+                        return;
+                      }
+              if (isPull) {
+                window.__v5Ctx.handlePull(v5PullEarly, text, true).then(function (ok) {
+                  if (ok) lastSeen = text;
+                });
+                return;
+              }
         if (text.length > 4000) return;
         var found = (text.match(/@[\w$-]+/g) || []).filter(function (t, i, a) {
           return a.indexOf(t) === i && isKnownTag(t);
