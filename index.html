@@ -15651,17 +15651,22 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   var TOK_PULL      = '===' + 'PULL' + '===';
   var TOK_END_PULL  = '===' + 'END_PULL' + '===';
   var PAYLOAD_SIG   = '\u200B\u200B\u200B';
-  var STYLE_CLOSE_TAG = '</sty' + 'le>';
-  var STYLE_OPEN_RE = new RegExp('<sty' + 'le\\b', 'i');
-  var STYLE_CLOSE_RE = new RegExp('<\\/sty' + 'le>', 'i');
+  var FULL_REPO_AUTO_BYTES = 400000;
 
   var STOP_WORDS = {
     the:1, and:1, for:1, with:1, this:1, that:1, from:1, into:1, make:1, change:1,
     update:1, please:1, want:1, need:1, add:1, fix:1, remove:1, button:1, color:1,
     text:1, show:1, hide:1, light:1, dark:1, purple:1, green:1, blue:1, white:1,
-    black:1, red:1, yellow:1, karo:1, krdo:1, badal:1, mein:1, aur:1
+    black:1, red:1, yellow:1, karo:1, krdo:1, badal:1, mein:1, aur:1, without:1,
+    breaking:1, using:1, existing:1, should:1, must:1, when:1, where:1, only:1,
+    also:1, then:1, all:1, every:1, one:1, two:1, shot:1, file:1, files:1
   };
-  var STYLE_PROMPT_RE = /\b(color|colour|bg|background|theme|dark|light|line|chart|pill|bar|css|style|border|text|font|purple|green|red|blue|white|black|yellow|cyan|amber|pink|orange|glass|neomorphic|shadow|radius|margin|padding|height|width|layout)\b|#[0-9a-f]{3,8}\b/i;
+  var STYLE_PROMPT_RE   = /\b(color|colour|bg|background|theme|dark|light|line|chart|pill|bar|css|style|border|text|font|purple|green|red|blue|white|black|yellow|cyan|amber|pink|orange|glass|neomorphic|shadow|radius|margin|padding|height|width|layout|ui|toolbar|toast|modal|viewer|sticky|hover)\b|#[0-9a-f]{3,8}\b/i;
+  var ANDROID_META_RE   = /\b(manifest|permission|service|activity|receiver|provider|broadcast|boot|shizuku|accessibility|gradle|dependency|dependencies|versioncode|sdk|build|apk|proguard)\b/i;
+  var NODE_META_RE      = /\b(server|route|endpoint|express|api|socket|websocket|render|backend|deploy|package\.json|middleware|env|webhook)\b/i;
+  var CALLER_EXPAND_RE  = /\b(fix|broken|bug|error|crash|rename|remove|delete|refactor|wire|connect|sync|replace|migrate|move|update|upgrade)\b/i;
+  var FULL_REPO_REQ_RE  = /(?:^|\s)@(?:all|full)\b|\b(entire\s+repo|all\s+files|whole\s+repo|whole\s+project|full\s+codebase|every\s+file)\b/i;
+  var META_FILE_RE      = /(?:^|\/)(?:readme(?:\.[^/]+)?|license(?:\.[^/]+)?|cname|\.gitignore|\.gitattributes|manifest\.json|sw\.js|service-worker\.js|robots\.txt|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|agents\.md|claude\.md|progress\.md|vision\.md|changelog\.md)$/i;
 
   function loadEnabled() {
     try {
@@ -15688,8 +15693,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
 
   function isFftbotRepo(repo) {
-    var shortName = String(repo || '').split('/').pop().toLowerCase();
-    return shortName === 'fftbot';
+    return String(repo || '').split('/').pop().toLowerCase() === 'fftbot';
   }
 
   function gatherRamFiles() {
@@ -15719,44 +15723,9 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     if (/MainActivity\.kt$/i.test(p) || p === 'autotrade.js') return 1;
     if (p.indexOf('src/') === 0 || /\.kt$/i.test(p)) return 2;
     if (p === 'settings.js' || p === 'engine.js' || p === 'server.js' || p === 'app.py') return 3;
-    if (/\.(html?|js|ts|css|json|xml|gradle\.kts)$/i.test(p)) return 4;
+    if (/\.(html?|js|mjs|cjs|ts|tsx|jsx|css|json|xml|gradle\.kts|py)$/i.test(p)) return 4;
     if (p === 'index.html') return 9;
     return 5;
-  }
-
-  function mergeSpecs(rawSpecs, maxCount) {
-    var byFile = Object.create(null);
-    var fileOrder = [];
-    var specRe = /^(.+):(\d+)-(\d+)$/;
-    for (var i = 0; i < rawSpecs.length; i++) {
-      var m = specRe.exec(String(rawSpecs[i] || '').trim());
-      if (!m) continue;
-      var path = cleanPath(m[1]);
-      var a = parseInt(m[2], 10) || 1;
-      var b = parseInt(m[3], 10) || a;
-      var lo = Math.max(1, Math.min(a, b));
-      var hi = Math.max(lo, Math.max(a, b));
-      if (!byFile[path]) { byFile[path] = []; fileOrder.push(path); }
-      byFile[path].push([lo, hi]);
-    }
-    var out = [];
-    for (var f = 0; f < fileOrder.length; f++) {
-      var fp = fileOrder[f];
-      var ranges = byFile[fp];
-      ranges.sort(function (x, y) { return x[0] - y[0]; });
-      var curLo = ranges[0][0], curHi = ranges[0][1];
-      for (var j = 1; j < ranges.length; j++) {
-        var lo2 = ranges[j][0], hi2 = ranges[j][1];
-        if (lo2 <= curHi + 10) curHi = Math.max(curHi, hi2);
-        else {
-          out.push({ path: fp, start: curLo, end: curHi });
-          curLo = lo2; curHi = hi2;
-        }
-      }
-      out.push({ path: fp, start: curLo, end: curHi });
-      if (out.length >= maxCount) break;
-    }
-    return out.slice(0, maxCount);
   }
 
   function extractLiteralValues(prompt) {
@@ -15772,264 +15741,412 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       /#[0-9a-fA-F]{3,8}\b/g,
       /\b\d+(?:\.\d+)?(?:px|rem|em|vh|vw|dvh|%|ms|s|dp|sp)\b/gi,
       /rgba?\([^)]+\)/gi,
-      /"([^"\n]{1,48})"/g,
-      /'([^'\n]{1,48})'/g
+      /"([^"\n]{1,64})"/g,
+      /'([^'\n]{1,64})'/g
     ];
     for (var i = 0; i < pats.length; i++) {
       var re = pats[i], m;
-      while ((m = re.exec(prompt)) !== null) {
-        pushVal(m[0]);
-      }
+      while ((m = re.exec(prompt)) !== null) pushVal(m[0]);
     }
     return found;
   }
 
-  function buildFileMapSummary(filesMap, maxFiles) {
-    var keys = Object.keys(filesMap).sort();
-    if (keys.length <= 1) return '';
-    return keys.slice(0, maxFiles || 65).map(function (p) {
-      return '- ' + p + ' (' + filesMap[p].length + 'L)';
-    }).join('\n');
-  }
-
-  function findLateStyleBlock(lines) {
-    // Locate late !important / SIGPILL / fft-5color-lock override CSS block
-    var n = lines.length;
-    for (var i = 0; i < n; i++) {
-      if (lines[i].toLowerCase().indexOf('fft-5color-lock') >= 0) {
-        var e1 = Math.min(n - 1, i + 120);
-        for (var j = i; j <= Math.min(n - 1, i + 160); j++) {
-          if (STYLE_CLOSE_RE.test(lines[j])) { e1 = j; break; }
-        }
-        return [i + 1, e1 + 1];
-      }
-    }
-    for (var k = n - 1; k >= 0; k--) {
-      if (lines[k].indexOf('SIGPILL') >= 0 || lines[k].indexOf('cmp-gate-style') >= 0) {
-        var s2 = Math.max(0, k - 2);
-        var e2 = Math.min(n - 1, k + 90);
-        for (var m = k; m <= Math.min(n - 1, k + 140); m++) {
-          if (STYLE_CLOSE_RE.test(lines[m])) { e2 = m; break; }
-        }
-        return [s2 + 1, e2 + 1];
-      }
-    }
-    // Generic fallback: last <style> block in an HTML file
-    var lastOpen = -1;
-    for (var z = 0; z < n; z++) {
-      if (STYLE_OPEN_RE.test(lines[z])) lastOpen = z;
-    }
-    if (lastOpen >= 0) {
-      var e3 = Math.min(n - 1, lastOpen + 95);
-      for (var q = lastOpen; q <= Math.min(n - 1, lastOpen + 130); q++) {
-        if (STYLE_CLOSE_RE.test(lines[q])) { e3 = q; break; }
-      }
-      return [lastOpen + 1, e3 + 1];
-    }
-    return null;
-  }
-
-  function extractRankedKeywords(prompt) {
+  function extractAllPromptTokens(prompt) {
     var text = String(prompt || '');
-    var high = [];
-    var normal = [];
-    var seen = Object.create(null);
+    var fileRefs = [];
+    var codeIds = [];
+    var words = [];
+    var seenF = Object.create(null);
+    var seenC = Object.create(null);
+    var seenW = Object.create(null);
 
-    function addTok(list, raw) {
-      var clean = String(raw || '').replace(/^[#.\s(]+|[.,;:!?)\]}'"]+$/g, '').trim();
-      var lo = clean.toLowerCase();
-      if (lo.length < 3 || STOP_WORDS[lo] || seen[lo]) return;
-      seen[lo] = 1;
-      list.push(lo);
+    function normTok(raw) {
+      return String(raw || '').replace(/^[#.\s(]+|[.,;:!?)\]}'"]+$/g, '').trim().toLowerCase();
     }
 
-    // Priority 1: CSS #ids, .classes, function calls fn(...) / fn(), camelCase/kebab-case/snake_case, filenames
-    var codeMatches = text.match(/(?:[#.]?[A-Za-z][A-Za-z0-9_-]*[A-Za-z0-9])(?:\([^)\n]{0,24}\))?|[A-Za-z0-9_./-]+\.[A-Za-z]{2,5}/g) || [];
-    for (var i = 0; i < codeMatches.length; i++) {
-      var tok = codeMatches[i];
+    // Explicit filenames / relative paths (e.g. PatchOrchestrator.kt, public/index.html, src/routes.js)
+    var fMatches = text.match(/[A-Za-z0-9_./-]+\.(?:html?|css|js|mjs|cjs|ts|tsx|jsx|kt|kts|java|xml|json|py|yml|yaml|md|txt|gradle)\b/gi) || [];
+    for (var f = 0; f < fMatches.length; f++) {
+      var fp = cleanPath(fMatches[f]).toLowerCase();
+      if (fp && !seenF[fp]) { seenF[fp] = 1; fileRefs.push(fp); }
+    }
+
+    // Code identifiers: #ids, .classes, fn(arg), camelCase, PascalCase, snake_case, kebab-case
+    var cMatches = text.match(/(?:[#.]?[A-Za-z][A-Za-z0-9_-]*[A-Za-z0-9])(?:\([^)\n]{0,24}\))?/g) || [];
+    for (var i = 0; i < cMatches.length; i++) {
+      var tok = cMatches[i];
       var hasCall = /\([^)\n]{0,24}\)$/.test(tok);
-      var isCodeLike = /^[#.]/.test(tok) || hasCall || /[_-]/.test(tok) || /[a-z][A-Z]/.test(tok) || /\.[a-z]{2,5}$/i.test(tok);
-      if (isCodeLike) addTok(high, tok.replace(/\([^)\n]{0,24}\)$/, ''));
+      var isCode = /^[#.]/.test(tok) || hasCall || /[_-]/.test(tok) || /[a-z][A-Z]/.test(tok);
+      if (!isCode) continue;
+      var lo = normTok(tok.replace(/\([^)\n]{0,24}\)$/, ''));
+      if (lo.length >= 3 && !STOP_WORDS[lo] && !seenC[lo]) {
+        seenC[lo] = 1;
+        codeIds.push(lo);
+      }
     }
 
-    // Priority 2: General words across the entire prompt
-    var words = text.match(/[A-Za-z0-9_./#-]{3,}/g) || [];
-    for (var j = 0; j < words.length; j++) {
-      addTok(normal, words[j]);
+    // All general words across the entire prompt (uncapped)
+    var wMatches = text.match(/[A-Za-z0-9_./#-]{3,}/g) || [];
+    for (var j = 0; j < wMatches.length; j++) {
+      var w = normTok(wMatches[j]);
+      if (w.length >= 3 && !STOP_WORDS[w] && !seenW[w]) {
+        seenW[w] = 1;
+        words.push(w);
+      }
     }
 
-    return high.concat(normal).slice(0, 48);
+    return { fileRefs: fileRefs, codeIds: codeIds, words: words };
   }
 
-  function qLocalAutoSlice(repo, filesMap, prompt, lightshot) {
+  function resolveRelPath(baseFile, relRef, allPaths) {
+    var ref = String(relRef || '').split('?')[0].split('#')[0].trim();
+    if (!ref || /^(?:https?:|data:|mailto:|javascript:|\/\/)/i.test(ref)) return '';
+    var parts = baseFile.indexOf('/') >= 0 ? baseFile.split('/').slice(0, -1) : [];
+    var segs = ref.replace(/\\/g, '/').split('/');
+    if (ref.charAt(0) === '/') parts = [];
+    for (var i = 0; i < segs.length; i++) {
+      var s = segs[i];
+      if (!s || s === '.') continue;
+      if (s === '..') { if (parts.length) parts.pop(); }
+      else parts.push(s);
+    }
+    var joined = parts.join('/').toLowerCase();
+    var cands = [joined, joined + '.js', joined + '.ts', joined + '.jsx', joined + '.tsx', joined + '.mjs', joined + '.json', joined + '.css', joined + '/index.js', joined + '/index.ts'];
+    for (var c = 0; c < cands.length; c++) {
+      for (var p = 0; p < allPaths.length; p++) {
+        if (allPaths[p].toLowerCase() === cands[c]) return allPaths[p];
+      }
+    }
+    return '';
+  }
+
+  function buildSymbolOwnerIndex(allPaths, textByPath) {
+    var owners = Object.create(null); // symName -> [paths]
+    function addOwner(sym, path) {
+      if (!sym || sym.length < 4) return;
+      if (!owners[sym]) owners[sym] = [];
+      if (owners[sym].indexOf(path) < 0) owners[sym].push(path);
+    }
+    for (var i = 0; i < allPaths.length; i++) {
+      var p = allPaths[i];
+      var base = p.split('/').pop().replace(/\.[^.]+$/, '');
+      if (base.length >= 4 && /^[A-Z]/.test(base)) addOwner(base, p);
+      var txt = textByPath[p] || '';
+      var m;
+      if (/\.(?:kt|kts|java)$/i.test(p)) {
+        var ktRe = /^[ \t]*(?:(?:public|private|internal|protected|open|abstract|sealed|data|inline)\s+)*(?:class|object|interface)\s+([A-Z][A-Za-z0-9_]{3,})/gm;
+        while ((m = ktRe.exec(txt)) !== null) addOwner(m[1], p);
+      } else if (/\.(?:js|mjs|cjs|ts|jsx|tsx)$/i.test(p)) {
+        var jsRe = /^[ \t]*(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function\s+([A-Za-z_$][\w$]{3,})|class\s+([A-Z][\w$]{3,}))/gm;
+        while ((m = jsRe.exec(txt)) !== null) addOwner(m[1] || m[2], p);
+      }
+    }
+    return owners;
+  }
+
+  function findDirectDependencies(filePath, text, allPaths, symOwners) {
+    var deps = [];
+    var seen = Object.create(null);
+    function addDep(p) {
+      if (!p || p === filePath || seen[p]) return;
+      seen[p] = 1;
+      deps.push(p);
+    }
+    var m;
+    // 1. JS/TS imports & require()
+    var impRe = /(?:import\s+[\s\S]*?\s+from\s+|import\s+|require\s*\(\s*)['"]([^'"]+)['"]/g;
+    while ((m = impRe.exec(text)) !== null) {
+      var hit1 = resolveRelPath(filePath, m[1], allPaths);
+      if (hit1) addDep(hit1);
+    }
+    // 2. HTML <script src> / <link href>
+    if (/\.html?$/i.test(filePath)) {
+      var tagRe = /(?:src|href)\s*=\s*['"]([^'"]+)['"]/gi;
+      while ((m = tagRe.exec(text)) !== null) {
+        var hit2 = resolveRelPath(filePath, m[1], allPaths);
+        if (hit2) addDep(hit2);
+      }
+    }
+    // 3. Kotlin / Java / JS class & object references (PascalCase symbols unique to 1-2 files)
+    var symKeys = Object.keys(symOwners);
+    for (var s = 0; s < symKeys.length; s++) {
+      var sym = symKeys[s];
+      var list = symOwners[sym];
+      if (!list || list.length > 2) continue;
+      if (text.indexOf(sym) >= 0) {
+        var wb = new RegExp('\\b' + sym.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
+        if (wb.test(text)) {
+          for (var k = 0; k < list.length; k++) addDep(list[k]);
+        }
+      }
+    }
+    return deps;
+  }
+
+  function buildFileMapSummary(filesMap, excludeSet) {
+    var keys = Object.keys(filesMap).sort();
+    var rows = [];
+    for (var i = 0; i < keys.length; i++) {
+      var p = keys[i];
+      if (excludeSet && excludeSet[p]) continue;
+      rows.push('- ' + p + ' (' + filesMap[p].length + 'L)');
+    }
+    return rows.join('\n');
+  }
+
+  // UNCAPPED Full-File One-Shot Selector: sends 100% verbatim source of every required file (zero truncation)
+  function qCollectRequiredFiles(repo, filesMap, prompt, lightshot) {
     var allPaths = Object.keys(filesMap);
-    if (!allPaths.length) return { text: '', slices: [] };
+    if (!allPaths.length) return { text: '', slices: [], attachedSet: Object.create(null), totalRepoFiles: 0, totalChars: 0 };
 
     var lowPrompt = String(prompt || '').toLowerCase();
     var fft = isFftbotRepo(repo);
-
-    // Fast-path: compact single-file apps (<= 650 lines & <= 34 KB) -> send 100% verbatim so 0 ===PULL=== hops ever occur
-    if (allPaths.length === 1) {
-      var onlyPath = allPaths[0];
-      var onlyLines = filesMap[onlyPath];
-      var fullText = onlyLines.join('\n');
-      if (onlyLines.length <= 650 && fullText.length <= 34000) {
-        var wholeHdr = '==== SLICE: ' + onlyPath + ' (L1-L' + onlyLines.length + ' / ' + onlyLines.length + 'L, full-file ram-cache) ====';
-        return {
-          text: wholeHdr + '\n' + fullText,
-          slices: [{ file: onlyPath, startLine: 1, endLine: onlyLines.length, text: fullText }]
-        };
-      }
-    }
-
-    // Extract code identifiers FIRST (#id, .class, fnName, kebab-case, filenames), then general words
-    var keywords = extractRankedKeywords(prompt);
-
-    if (fft) {
-      if (lowPrompt.indexOf('chart') >= 0 || lowPrompt.indexOf('tick') >= 0) {
-        keywords.unshift('pc = {');
-        keywords.unshift('tcwrap');
-      }
-      if (lowPrompt.indexOf('background') >= 0 && lowPrompt.indexOf('chart') >= 0) {
-        keywords.unshift('var pc =');
-      }
-      if (lowPrompt.indexOf('ladder') >= 0 || lowPrompt.indexOf('martingale') >= 0) {
-        keywords.unshift('mgsheet');
-      }
-    }
-
     var hasPublicIndex = !!filesMap['public/index.html'];
     var skipRootIndex = hasPublicIndex && lowPrompt.indexOf('root index.html') < 0;
-    var orderedPaths = allPaths
-      .filter(function (p) {
-        return p !== 'package-lock.json' && p !== '.gitignore' && !(skipRootIndex && p === 'index.html');
-      })
-      .sort(function (a, b) {
-        var pa = filePriority(a, skipRootIndex);
-        var pb = filePriority(b, skipRootIndex);
-        if (pa !== pb) return pa - pb;
-        return a < b ? -1 : (a > b ? 1 : 0);
-      });
 
-    var rawSpecs = [];
+    var codePaths = allPaths.filter(function (p) {
+      if (META_FILE_RE.test(p)) return false;
+      if (skipRootIndex && p === 'index.html') return false;
+      return true;
+    }).sort(function (a, b) {
+      var pa = filePriority(a, skipRootIndex);
+      var pb = filePriority(b, skipRootIndex);
+      if (pa !== pb) return pa - pb;
+      return a < b ? -1 : (a > b ? 1 : 0);
+    });
 
-    // 1. Lightshot marked UI ranges get top priority
-    var activeFp = (window.__vfs && window.__vfs.activeFile) ? cleanPath(window.__vfs.activeFile) : (orderedPaths[0] || 'index.html');
-    if (lightshot && lightshot.active && Array.isArray(lightshot.localRanges)) {
-      for (var lr = 0; lr < lightshot.localRanges.length; lr++) {
-        var rg = lightshot.localRanges[lr];
-        if (rg && rg.start) {
-          rawSpecs.push(activeFp + ':' + Math.max(1, rg.start - 6) + '-' + ((rg.end || rg.start) + 6));
+    var textByPath = Object.create(null);
+    var lowerByPath = Object.create(null);
+    var totalCodeBytes = 0;
+    for (var i = 0; i < allPaths.length; i++) {
+      var ap = allPaths[i];
+      var fullStr = filesMap[ap].join('\n');
+      textByPath[ap] = fullStr;
+      lowerByPath[ap] = fullStr.toLowerCase();
+      if (codePaths.indexOf(ap) >= 0) totalCodeBytes += fullStr.length;
+    }
+
+    var selected = [];
+    var selectedReason = Object.create(null);
+    function addFile(p, reason) {
+      if (!p || !filesMap[p]) return false;
+      if (!selectedReason[p]) {
+        selectedReason[p] = reason;
+        selected.push(p);
+        return true;
+      }
+      return false;
+    }
+
+    var activeFp = (window.__vfs && window.__vfs.activeFile && filesMap[cleanPath(window.__vfs.activeFile)])
+      ? cleanPath(window.__vfs.activeFile)
+      : (codePaths[0] || allPaths[0]);
+
+    var forceAll = FULL_REPO_REQ_RE.test(prompt || '');
+
+    // CASE 1: Single code file repo (ignoring README/manifest/sw.js) -> ALWAYS attach 100% full file, zero cap
+    if (codePaths.length === 1 && !forceAll) {
+      addFile(codePaths[0], 'full-file');
+      // Also attach any metadata file explicitly named in the prompt (e.g. manifest.json, sw.js)
+      var metaToks = extractAllPromptTokens(prompt);
+      for (var m0 = 0; m0 < metaToks.fileRefs.length; m0++) {
+        for (var a0 = 0; a0 < allPaths.length; a0++) {
+          if (allPaths[a0].toLowerCase() === metaToks.fileRefs[m0] || allPaths[a0].toLowerCase().endsWith('/' + metaToks.fileRefs[m0])) {
+            addFile(allPaths[a0], 'explicit-file');
+          }
         }
       }
     }
+    // CASE 2: Explicit @all/@full OR small/medium multi-file repo (<= 400KB total code) -> attach ALL code files in full
+    else if (forceAll || (codePaths.length > 0 && totalCodeBytes <= FULL_REPO_AUTO_BYTES)) {
+      var poolAll = forceAll ? allPaths.slice().sort() : codePaths;
+      for (var fa = 0; fa < poolAll.length; fa++) {
+        addFile(poolAll[fa], forceAll ? 'full-repo(@all)' : 'full-repo');
+      }
+    }
+    // CASE 3: Large multi-file repo (> 400KB) -> attach 100% FULL verbatim source of ALL required + dependency-linked files
+    else {
+      var toks = extractAllPromptTokens(prompt);
 
-    // 2. Explicit filenames mentioned in the prompt (e.g., server.js, MainActivity.kt)
-    for (var k0 = 0; k0 < keywords.length; k0++) {
-      var kFile = keywords[k0];
-      if (kFile.indexOf('.') > 0) {
-        for (var pi = 0; pi < orderedPaths.length; pi++) {
-          var cand = orderedPaths[pi];
-          if (cand.toLowerCase() === kFile || cand.toLowerCase().endsWith('/' + kFile)) {
-            rawSpecs.push(cand + ':1-' + Math.min(140, filesMap[cand].length));
-            break;
+      // 3a. Lightshot active file
+      if (lightshot && lightshot.active && activeFp) {
+        addFile(activeFp, 'lightshot-target');
+      }
+
+      // 3b. Explicit filenames/paths named in prompt
+      for (var fr = 0; fr < toks.fileRefs.length; fr++) {
+        var want = toks.fileRefs[fr];
+        for (var ap1 = 0; ap1 < allPaths.length; ap1++) {
+          var cand = allPaths[ap1];
+          var loC = cand.toLowerCase();
+          if (loC === want || loC.endsWith('/' + want)) addFile(cand, 'explicit:' + want);
+        }
+      }
+
+      // 3c. FFTBOT domain hints
+      if (fft && filesMap['public/index.html'] && STYLE_PROMPT_RE.test(lowPrompt)) {
+        addFile('public/index.html', 'fftbot-ui');
+      }
+
+      // 3d. Code identifier hits (exact substring across every code file -> 100% full file)
+      for (var ci = 0; ci < toks.codeIds.length; ci++) {
+        var cid = toks.codeIds[ci];
+        var hitFiles = [];
+        for (var cp = 0; cp < codePaths.length; cp++) {
+          if (lowerByPath[codePaths[cp]].indexOf(cid) >= 0) hitFiles.push(codePaths[cp]);
+        }
+        // Skip ultra-generic tokens matching > 45% of a huge repo unless it's the only hit
+        if (hitFiles.length > 0 && (hitFiles.length <= Math.max(6, Math.floor(codePaths.length * 0.45)))) {
+          for (var h1 = 0; h1 < hitFiles.length; h1++) addFile(hitFiles[h1], 'id:' + cid);
+        }
+      }
+
+      // 3e. Rare / multi-word prose keyword hits across code files
+      var wordScore = Object.create(null);
+      for (var wi = 0; wi < toks.words.length; wi++) {
+        var wd = toks.words[wi];
+        var wh = [];
+        for (var cp2 = 0; cp2 < codePaths.length; cp2++) {
+          if (lowerByPath[codePaths[cp2]].indexOf(wd) >= 0) wh.push(codePaths[cp2]);
+        }
+        if (wh.length > 0 && wh.length <= Math.max(5, Math.floor(codePaths.length * 0.35))) {
+          var wt = wh.length === 1 ? 3 : (wh.length <= 3 ? 2 : 1);
+          for (var h2 = 0; h2 < wh.length; h2++) {
+            wordScore[wh[h2]] = (wordScore[wh[h2]] || 0) + wt;
+          }
+        }
+      }
+      Object.keys(wordScore)
+        .sort(function (a, b) { return wordScore[b] - wordScore[a]; })
+        .forEach(function (p) {
+          if (wordScore[p] >= 2) addFile(p, 'kw-score=' + wordScore[p]);
+        });
+
+      // 3f. Domain essentials (UI/CSS, Android Manifest/Gradle, Node Server/Package)
+      if (STYLE_PROMPT_RE.test(lowPrompt)) {
+        for (var cs = 0; cs < codePaths.length; cs++) {
+          if (/\.css$/i.test(codePaths[cs]) || codePaths[cs] === 'public/index.html' || (!skipRootIndex && codePaths[cs] === 'index.html')) {
+            addFile(codePaths[cs], 'style-context');
+          }
+        }
+      }
+      if (ANDROID_META_RE.test(lowPrompt)) {
+        for (var am = 0; am < allPaths.length; am++) {
+          if (/(?:AndroidManifest\.xml|app\/build\.gradle(?:\.kts)?|proguard-rules\.pro)$/i.test(allPaths[am])) {
+            addFile(allPaths[am], 'android-config');
+          }
+        }
+      }
+      if (NODE_META_RE.test(lowPrompt)) {
+        for (var nm = 0; nm < allPaths.length; nm++) {
+          if (/^(?:server\.js|app\.js|index\.js|package\.json)$/i.test(allPaths[nm])) {
+            addFile(allPaths[nm], 'node-core');
+          }
+        }
+      }
+
+      // 3g. Fallback if nothing matched yet -> active/lead file
+      if (!selected.length && activeFp) {
+        addFile(activeFp, 'active-file');
+      }
+
+      // 3h. Automatic 2-hop Dependency Expansion (imports, tags, Kotlin/Java/JS class/object refs)
+      var symOwners = buildSymbolOwnerIndex(codePaths, textByPath);
+      var frontier = selected.slice();
+      for (var hop = 1; hop <= 2 && frontier.length > 0; hop++) {
+        var nextFrontier = [];
+        for (var fi = 0; fi < frontier.length; fi++) {
+          var srcFile = frontier[fi];
+          var deps = findDirectDependencies(srcFile, textByPath[srcFile] || '', codePaths, symOwners);
+          for (var di = 0; di < deps.length; di++) {
+            if (addFile(deps[di], 'dep-hop' + hop + '<-' + srcFile.split('/').pop())) {
+              nextFrontier.push(deps[di]);
+            }
+          }
+        }
+        frontier = nextFrontier;
+      }
+
+      // 3i. 1-hop Reverse Caller Expansion on fix/rename/remove/refactor/wire prompts
+      if (CALLER_EXPAND_RE.test(lowPrompt)) {
+        var seedSet = Object.create(null);
+        selected.forEach(function (p) { seedSet[p] = 1; });
+        var seedSyms = [];
+        Object.keys(symOwners).forEach(function (sym) {
+          var own = symOwners[sym];
+          if (own.length <= 2 && own.some(function (p) { return !!seedSet[p]; })) {
+            seedSyms.push(sym);
+          }
+        });
+        if (seedSyms.length) {
+          for (var cp3 = 0; cp3 < codePaths.length; cp3++) {
+            var callerP = codePaths[cp3];
+            if (selectedReason[callerP]) continue;
+            var cTxt = textByPath[callerP] || '';
+            for (var ss = 0; ss < seedSyms.length; ss++) {
+              var sName = seedSyms[ss];
+              if (cTxt.indexOf(sName) >= 0) {
+                var reWb = new RegExp('\\b' + sName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
+                if (reWb.test(cTxt)) {
+                  addFile(callerP, 'caller->' + sName);
+                  break;
+                }
+              }
+            }
           }
         }
       }
     }
 
-    // 3. Scan prioritized identifiers/keywords across ordered files (zero-hit prose words don't waste slots)
-    for (var ki = 0; ki < keywords.length && rawSpecs.length < 14; ki++) {
-      var needle = keywords[ki];
-      var kwHits = 0;
-      for (var op = 0; op < orderedPaths.length; op++) {
-        var path = orderedPaths[op];
-        var lines = filesMap[path];
-        for (var li = 0; li < lines.length; li++) {
-          if (lines[li].toLowerCase().indexOf(needle) >= 0) {
-            var ln = li + 1;
-            rawSpecs.push(path + ':' + Math.max(1, ln - 14) + '-' + Math.min(lines.length, ln + 26));
-            kwHits++;
-            li += 22;
-            if (kwHits >= 2) break;
-          }
-        }
-        if (kwHits >= 2 || rawSpecs.length >= 14) break;
-      }
-    }
+    // Order attached files cleanly by priority, then path
+    selected.sort(function (a, b) {
+      var pa = filePriority(a, skipRootIndex);
+      var pb = filePriority(b, skipRootIndex);
+      if (pa !== pb) return pa - pb;
+      return a < b ? -1 : (a > b ? 1 : 0);
+    });
 
-    // 4. Style/Theme Override Guard (ported from LocalRepoCache.kt + generalized for HTML apps)
-    if (STYLE_PROMPT_RE.test(lowPrompt)) {
-      var htmlTarget = filesMap['public/index.html']
-        ? 'public/index.html'
-        : (filesMap[activeFp] && /\.html?$/i.test(activeFp) ? activeFp : (filesMap['index.html'] ? 'index.html' : ''));
-      if (htmlTarget && filesMap[htmlTarget]) {
-        var hLines = filesMap[htmlTarget];
-        rawSpecs.unshift(htmlTarget + ':1-' + Math.min(50, hLines.length));
-        var lockSpan = findLateStyleBlock(hLines);
-        if (lockSpan) {
-          rawSpecs.splice(1, 0, htmlTarget + ':' + lockSpan[0] + '-' + lockSpan[1]);
-        }
-      }
-    }
-
-    // 5. Fallback if nothing matched: first 160 lines of lead/active file
-    if (!rawSpecs.length && orderedPaths.length) {
-      var lead = filesMap[activeFp] ? activeFp : orderedPaths[0];
-      rawSpecs.push(lead + ':1-' + Math.min(160, filesMap[lead].length));
-    }
-
-    var merged = mergeSpecs(rawSpecs, 10);
+    // Emit 100% FULL VERBATIM source of every selected file (ZERO char/line truncation)
     var outBlocks = [];
     var sentSlices = [];
-    var maxChars = 32000;
-    var usedChars = 0;
-
-    for (var mi = 0; mi < merged.length; mi++) {
-      var sp = merged[mi];
-      var fl = filesMap[sp.path];
+    var attachedSet = Object.create(null);
+    var totalChars = 0;
+    for (var sIdx = 0; sIdx < selected.length; sIdx++) {
+      var sp = selected[sIdx];
+      var fl = filesMap[sp];
       if (!fl || !fl.length) continue;
-      var lo = Math.max(1, Math.min(fl.length, sp.start));
-      var hi = Math.max(lo, Math.min(fl.length, sp.end));
-      var body = fl.slice(lo - 1, hi).join('\n');
-      var hdr = '==== SLICE: ' + sp.path + ' (L' + lo + '-L' + hi + ' / ' + fl.length + 'L, ram-cache) ====';
-      var chunk = hdr + '\n' + body;
-      if (outBlocks.length > 0 && usedChars + chunk.length > maxChars) break;
-      outBlocks.push(chunk);
-      usedChars += chunk.length;
-      sentSlices.push({ file: sp.path, startLine: lo, endLine: hi, text: body });
+      attachedSet[sp] = 1;
+      var body = textByPath[sp];
+      var hdr = '==== FULL FILE: ' + sp + ' (L1-L' + fl.length + ' / ' + fl.length + 'L | ' + selectedReason[sp] + ') ====';
+      var block = hdr + '\n' + body;
+      outBlocks.push(block);
+      totalChars += block.length;
+      sentSlices.push({ file: sp, startLine: 1, endLine: fl.length, text: body });
     }
 
-    return { text: outBlocks.join('\n\n'), slices: sentSlices };
+    return {
+      text: outBlocks.join('\n\n'),
+      slices: sentSlices,
+      attachedSet: attachedSet,
+      totalRepoFiles: allPaths.length,
+      totalChars: totalChars
+    };
   }
+
   function collectLiveExtras(filesMap, lightshot) {
     var extras = [];
-    // Include Lightshot DOM forensics if user marked the UI
     if (lightshot && lightshot.active && lightshot.visualReport) {
       extras.push('[LIGHTSHOT VISUAL TARGET]\n' + lightshot.visualReport);
     } else if (window.__shotInfo) {
       extras.push(window.__shotInfo);
     }
-    // Include live preview runtime errors if any
     try {
       var pv = document.getElementById('preview');
       var errs = (pv && pv.contentWindow && Array.isArray(pv.contentWindow.__aiErrs)) ? pv.contentWindow.__aiErrs : [];
       if (errs.length) {
-        extras.push('[LIVE PREVIEW RUNTIME ERRORS]\n' + errs.slice(0, 5).map(function (e) {
+        extras.push('[LIVE PREVIEW RUNTIME ERRORS]\n' + errs.slice(0, 6).map(function (e) {
           return '- ' + e.m + (e.l ? (' (L' + e.l + ')') : '');
         }).join('\n'));
-      }
-    } catch (e) {}
-    // Include short AI-NOTES if present in the active file
-    try {
-      var activeFp = (window.__vfs && window.__vfs.activeFile) || cleanPath(window.ghFilePath || 'index.html');
-      var ls = filesMap[activeFp];
-      if (ls && ls.length) {
-        var head = ls.slice(0, 40).join('\n');
-        var nm = new RegExp('<!' + '--\\s*AI-NOTES([\\s\\S]*?)-' + '->').exec(head);
-        if (nm && nm[1].trim()) {
-          extras.push('[AI-NOTES]\n' + nm[1].trim().slice(0, 900));
-        }
       }
     } catch (e) {}
     return extras.join('\n\n');
@@ -16044,25 +16161,25 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       ? opts.lightshot
       : ((window.__cmpLightshot && typeof window.__cmpLightshot.getState === 'function') ? window.__cmpLightshot.getState() : null);
 
+    var cleanPrompt = String(prompt || '').replace(/(?:^|\s)@(?:all|full)\b/gi, ' ').replace(/\s{2,}/g, ' ').trim() || String(prompt || '').trim();
     var fft = isFftbotRepo(fullRepo);
-    var isMulti = Object.keys(filesMap).length > 1;
-    var fileMapText = isMulti ? buildFileMapSummary(filesMap, 65) : '';
-    var sliced = qLocalAutoSlice(fullRepo, filesMap, prompt, lightshot);
-    var literals = extractLiteralValues(prompt);
+    var collected = qCollectRequiredFiles(fullRepo, filesMap, prompt, lightshot);
+    var remainingMap = buildFileMapSummary(filesMap, collected.attachedSet);
+    var literals = extractLiteralValues(cleanPrompt);
     var extras = collectLiveExtras(filesMap, lightshot);
 
     var lines = [];
-    lines.push('[Q ONE-SHOT HARDCORE PATCH — Repo: ' + fullRepo + ']');
+    lines.push('[Q ONE-SHOT HARDCORE PATCH — Repo: ' + fullRepo + ' | Attached FULL Files: ' + collected.slices.length + '/' + collected.totalRepoFiles + ']');
     lines.push('[USER REQUEST]');
-    lines.push(String(prompt || '').trim());
+    lines.push(cleanPrompt);
     if (literals.length) {
       lines.push('EXACT LITERAL VALUES TO PRESERVE: ' + literals.join(', '));
     }
 
-    if (fileMapText) {
+    if (remainingMap) {
       lines.push('');
-      lines.push('[REPO FILE MAP]');
-      lines.push(fileMapText);
+      lines.push('[OTHER REPO FILES NOT ATTACHED]');
+      lines.push(remainingMap);
     }
 
     if (extras) {
@@ -16070,10 +16187,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       lines.push(extras);
     }
 
-    if (sliced.text) {
+    if (collected.text) {
       lines.push('');
-      lines.push('[LIVE SOURCE CODE]');
-      lines.push(sliced.text);
+      lines.push('[LIVE SOURCE CODE — 100% COMPLETE VERBATIM FILES]');
+      lines.push(collected.text);
     }
 
     lines.push('');
@@ -16085,27 +16202,26 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       lines.push('1. Preserve exact requested target (e.g. line color vs background color) and EVERY literal value. Edit ONLY files belonging to ' + fullRepo + '.');
       lines.push('2. Check late !important override styles (e.g. SIGPILL or final <style> blocks) because !important rules override earlier styles and :root variables.');
     }
-    lines.push('3. Never invent or paraphrase OLD lines. Copy OLD verbatim from [LIVE SOURCE CODE] above with 2-4 unique surrounding context lines. Double-check balanced brackets, quotes, tags, and valid syntax (use var inside re-executed JS blocks).');
-    lines.push('4. If you genuinely need exact lines from another file or line range first, reply ONLY with:');
-    lines.push(TOK_PULL);
-    lines.push('relative/path:start-end');
-    lines.push(TOK_END_PULL);
-    lines.push('5. Otherwise reply with ONE fenced code block containing ONLY exact Find-and-Replace blocks:');
+    lines.push('3. ALL required files are attached 100% verbatim above. Emit the complete final patch in ONE SHOT — do NOT request ===PULL=== unless a completely unattached file listed in [OTHER REPO FILES NOT ATTACHED] is strictly needed.');
+    lines.push('4. Never invent or paraphrase OLD lines. Copy OLD verbatim from [LIVE SOURCE CODE] above with 2-4 unique surrounding context lines. Double-check balanced brackets, quotes, tags, and valid syntax (use var inside re-executed JS blocks).');
+    lines.push('5. Output ONE fenced code block containing ONLY exact Find-and-Replace blocks:');
     lines.push('==== FILE: relative/path ====');
     lines.push('<exact unique OLD lines copied verbatim>');
     lines.push(TOK_SPLIT);
     lines.push('<NEW lines>');
-    lines.push('(Separate multiple edits with ' + TOK_BLOCK + ' on its own line. Use (CREATE) or (DELETE) in the FILE header only when creating/deleting files.)');
-    lines.push('6. End right after the closing code fence with ONLY: ' + TOK_END_PATCH);
+    lines.push('(Separate multiple edits across one or multiple files with ' + TOK_BLOCK + ' on its own line. Use (CREATE) or (DELETE) in the FILE header only when creating/deleting files.)');
+    lines.push('6. Only if a required file is genuinely missing from [LIVE SOURCE CODE], reply ONLY with:\n' + TOK_PULL + '\nrelative/path:start-end\n' + TOK_END_PULL);
+    lines.push('7. End right after the closing code fence with ONLY: ' + TOK_END_PATCH);
 
     var body = lines.join('\n');
     if (window.__v5Ctx && typeof window.__v5Ctx.registerSentSlices === 'function' && !opts.dryRun) {
-      try { window.__v5Ctx.registerSentSlices(sliced.slices, 'q-oneshot'); } catch (e) {}
+      try { window.__v5Ctx.registerSentSlices(collected.slices, 'q-oneshot'); } catch (e) {}
     }
     return {
       payload: body + PAYLOAD_SIG,
       body: body,
-      slices: sliced.slices,
+      slices: collected.slices,
+      totalRepoFiles: collected.totalRepoFiles,
       repo: fullRepo
     };
   }
@@ -16176,7 +16292,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       var hasTxt = !!(inp && inp.value && inp.value.trim().length > 0);
       pBtn.classList.toggle('q1-armed', qEnabled && hasTxt);
       if (qEnabled) {
-        pBtn.title = 'Q1 One-Shot Hardcore: Click ▲ to send 3-in-1 patch payload (Shift+Right-Click to toggle NEIL)';
+        pBtn.title = 'Q1 Full One-Shot (Uncapped): Click ▲ to send ALL required files verbatim (add @all for entire repo; Shift+Right-Click to toggle NEIL)';
       }
     }
   }
@@ -16198,7 +16314,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         saveEnabled(qEnabled);
         syncVisualState();
         if (typeof window.toast === 'function') {
-          window.toast(qEnabled ? '⚡ Q1 One-Shot Hardcore ON' : '🧠 Switched to CMP NEIL/V5', 2400);
+          window.toast(qEnabled ? '⚡ Q1 Uncapped Full One-Shot ON' : '🧠 Switched to CMP NEIL/V5', 2400);
         }
       }, true);
     }
@@ -16249,24 +16365,24 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
       window._payloadSeq = (window._payloadSeq || 0) + 1;
       if (window.__apMarkSeen) window.__apMarkSeen(payload);
+      var kbLabel = Math.round(built.body.length / 100) / 10;
+      var fLabel = built.slices.length + '/' + built.totalRepoFiles + ' full file' + (built.slices.length === 1 ? '' : 's');
       if (window.__patchLoop) {
         window.__patchLoop.start(
           26,
-          sent
-            ? ('⚡ Q1 One-Shot sent (' + built.slices.length + ' slice' + (built.slices.length === 1 ? '' : 's') + ') — awaiting patch…')
-            : ('⚡ Q1 One-Shot copied (' + built.slices.length + ' slice' + (built.slices.length === 1 ? '' : 's') + ') — paste into AI'),
+          (sent ? '⚡ Q1 FULL SENT (' : '⚡ Q1 FULL COPIED (') + fLabel + ', ' + kbLabel + 'KB) — awaiting patch…',
           { phase: 'code' }
         );
       }
       if (typeof window.toast === 'function') {
         window.toast(
-          (sent ? '⚡ Q1 One-Shot SENT' : '⚡ Q1 One-Shot COPIED') +
-            ' (' + built.slices.length + ' slice' + (built.slices.length === 1 ? '' : 's') + ', ' + Math.round(built.body.length / 100) / 10 + 'KB)',
-          2800
+          (sent ? '⚡ Q1 FULL ONE-SHOT SENT' : '⚡ Q1 FULL ONE-SHOT COPIED') +
+            ' (' + fLabel + ' · ' + kbLabel + 'KB)',
+          3000
         );
       }
       var stL = document.getElementById('statusLeft');
-      if (stL) stL.textContent = '⚡ Q1 One-Shot ready (' + built.repo + ' · ' + built.slices.length + ' slices)';
+      if (stL) stL.textContent = '⚡ Q1 Full One-Shot (' + built.repo + ' · ' + fLabel + ' · ' + kbLabel + 'KB)';
       if (window._autoArm) window._autoArm(rawInstr);
       else if (inp) inp.value = '';
       syncVisualState();
@@ -16286,8 +16402,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       if (!pBtn) return;
       var inp = document.getElementById('aiInstruction');
       var txt = inp ? String(inp.value || '').trim() : '';
-      // Let explicit native passthrough commands (@tags, old => new) use CMP's native handlers
-      if (!txt || txt.indexOf('=>') >= 0 || /@[\w$-]+/.test(txt)) return;
+      if (!txt || txt.indexOf('=>') >= 0) return;
+      // Allow @all / @full inside Q1; pass other explicit @part/@symbol tags to CMP native handler
+      var nonQTags = (txt.match(/@[\w$-]+/g) || []).filter(function (t) { return !/^@(?:all|full)$/i.test(t); });
+      if (nonQTags.length > 0) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       fireQOneShot();
@@ -16304,7 +16422,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   window.__qOneShot = {
     isEnabled: function () { return qEnabled; },
     setEnabled: function (on) { qEnabled = !!on; saveEnabled(qEnabled); syncVisualState(); },
-    autoSlice: qLocalAutoSlice,
+    collectFiles: qCollectRequiredFiles,
     buildPayload: buildQOneShotPayload,
     fire: fireQOneShot
   };
