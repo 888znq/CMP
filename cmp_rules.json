@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -188,6 +188,15 @@
       "index.html": 16
     },
     "upgrades": {
+      "index.html": 16
+    },
+    "hit": {
+      "index.html": 16
+    },
+    "bare": {
+      "index.html": 16
+    },
+    "metal": {
       "index.html": 16
     }
   }
