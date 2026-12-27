@@ -1495,6 +1495,37 @@ html.in-pv #neilPop { display: none !important; }
 .neil-alt.neil-rm:hover { background: #ff2e5b; color: #ffffff; }
 </style>
 <!-- CMP_NEIL_STYLE_END -->
+<!-- CMP_Q_ONESHOT_STYLE_START -->
+<style id="cmp-q-oneshot-style">
+html:root body.compact-layout #controlBar #qOneShotBtn {
+  background: #334155 !important;
+  color: #e2e8f0 !important;
+  -webkit-text-fill-color: #e2e8f0 !important;
+  flex: 0 0 auto !important;
+  min-width: 34px !important;
+  padding: 0 9px !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.4px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+}
+html:root body.compact-layout #controlBar #qOneShotBtn.q1-on {
+  background: #00f58a !important;
+  color: #000432 !important;
+  -webkit-text-fill-color: #000432 !important;
+  box-shadow: inset 0 -3px 0 #000432 !important;
+}
+html:root body.compact-layout #controlBar #payloadBtn.q1-armed {
+  background: #00f5d4 !important;
+  color: #000432 !important;
+  -webkit-text-fill-color: #000432 !important;
+  animation: none !important;
+}
+</style>
+<!-- CMP_Q_ONESHOT_STYLE_END -->
 </head>
 <body class="compact-layout">
 <script>(function () { try { var par = window.parent; if (par !== window && par.document) { var pv = par.document.getElementById('preview'); if (pv && pv.contentWindow === window) { window.stop(); } } } catch (e) {} })();</script>
@@ -3514,7 +3545,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     }
     function parsePullRequest(rawText) {
       var raw = String(rawText || '').replace(/\r\n/g, '\n');
-      if (/^[ \t]*(?:\[CMP INTERNAL SLICE|\[EXTOS INTERNAL SLICE|PATCHING SESSION INIT \(MAP|SINGLE-SHOT NEURAL PATCH PAYLOAD)/m.test(raw)) {
+      if (/^[ \t]*(?:\[CMP INTERNAL SLICE|\[EXTOS INTERNAL SLICE|PATCHING SESSION INIT \(MAP|SINGLE-SHOT NEURAL PATCH PAYLOAD|\[Q ONE-SHOT HARDCORE PATCH)/m.test(raw)) {
         return { ok: false, hasExplicitEnd: false, specs: [] };
       }
       if (raw.indexOf(TOK_PULL) < 0) return { ok: false, hasExplicitEnd: false, specs: [] };
@@ -3826,7 +3857,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       },
       hasNeedUser: function (txt) {
         var s = String(txt || '');
-        if (/PATCHING SESSION INIT \(MAP|SINGLE-SHOT NEURAL PATCH PAYLOAD/i.test(s)) return false;
+        if (/PATCHING SESSION INIT \(MAP|SINGLE-SHOT NEURAL PATCH PAYLOAD|\[Q ONE-SHOT HARDCORE PATCH/i.test(s)) return false;
         return new RegExp('^[ \\t]*' + TOK_NEED_USER + '[ \\t]*$', 'm').test(s);
       },
             registerSentSlices: function (slices, turnTag) {
@@ -4593,14 +4624,14 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
                       if (!isPull) lastSeen = text;
                       if ((!watching && !inFrame) || !text.trim()) return;
                       if (isPatch) {
-                        var ownPayloadRe = /^\s*(?:PATCH\s+ERROR|PATCHING\s+SESSION\s+INIT|SINGLE-SHOT\s+NEURAL\s+PATCH\s+PAYLOAD|\[CMP\s+INTERNAL\s+SLICE|\[LITE\s+MODE:|\[INDEX\s+MODE:|\[Give\s+me\s+the\s+results\s+as\s+Combined\s+Find-and-Replace)/;
+                        var ownPayloadRe = /^\s*(?:PATCH\s+ERROR|PATCHING\s+SESSION\s+INIT|SINGLE-SHOT\s+NEURAL\s+PATCH\s+PAYLOAD|\[Q\s+ONE-SHOT\s+HARDCORE\s+PATCH|\[CMP\s+INTERNAL\s+SLICE|\[LITE\s+MODE:|\[INDEX\s+MODE:|\[Give\s+me\s+the\s+results\s+as\s+Combined\s+Find-and-Replace)/;
                         if (ownPayloadRe.test(text) || text.indexOf(String.fromCharCode(8203, 8203, 8203)) >= 0) return;
                         if (usedPatch() === patchKey(text)) return;
                         rememberPatch(text);
                         if (window.__CLIP_AUTO_APPLY !== false && window.__extApplyPatch) window.__extApplyPatch(text);
                         return;
                       }
-              if (/^\s*PATCH ERROR/.test(text) || text.indexOf('\u200B\u200B\u200B') >= 0 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0 || text.indexOf('[CMP INTERNAL SLICE') >= 0) return;
+              if (/^\s*PATCH ERROR/.test(text) || text.indexOf('\u200B\u200B\u200B') >= 0 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[Q ONE-SHOT HARDCORE PATCH') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0 || text.indexOf('[CMP INTERNAL SLICE') >= 0) return;
               if (window.__v5Ctx && window.__v5Ctx.hasNeedUser(text) && text.indexOf(SPLIT_MARK) < 0) {
                 disarm('\u23F8 AI needs your input before patching');
                 if (window.__patchLoop) window.__patchLoop.fail('\u23F8 AI needs clarification');
@@ -4928,7 +4959,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
           return;
         }
       }
-      if (text.length > 4000 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0) return;
+      if (text.length > 4000 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[Q ONE-SHOT HARDCORE PATCH') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0) return;
       var found = (text.match(/@[\w$-]+/g) || []).filter(function (t, i, a) {
         return a.indexOf(t) === i && isKnownTag(t);
       });
@@ -15626,5 +15657,658 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 </script>
 <!-- CMP_OFFLINE_BOOT -->
 <script id="cmp-offline-boot">try { localStorage.removeItem('aicompiler_gn_cfg'); } catch (e) {}</script>
+<!-- CMP_Q_ONESHOT_START -->
+<script id="cmp-q-oneshot">
+(function () {
+  'use strict';
+  var PREF_KEY      = 'aicompiler_q_oneshot_v1';
+  var TOK_SPLIT     = '===' + 'SPLIT' + '===';
+  var TOK_BLOCK     = '===' + 'BLOCK' + '===';
+  var TOK_END_PATCH = '===' + 'END_PATCH' + '===';
+  var TOK_PULL      = '===' + 'PULL' + '===';
+  var TOK_END_PULL  = '===' + 'END_PULL' + '===';
+  var PAYLOAD_SIG   = '\u200B\u200B\u200B';
+  var STYLE_CLOSE_TAG = '</sty' + 'le>';
+  var STYLE_OPEN_RE = new RegExp('<sty' + 'le\\b', 'i');
+  var STYLE_CLOSE_RE = new RegExp('<\\/sty' + 'le>', 'i');
+
+  var STOP_WORDS = {
+    the:1, and:1, for:1, with:1, this:1, that:1, from:1, into:1, make:1, change:1,
+    update:1, please:1, want:1, need:1, add:1, fix:1, remove:1, button:1, color:1,
+    text:1, show:1, hide:1, light:1, dark:1, purple:1, green:1, blue:1, white:1,
+    black:1, red:1, yellow:1, karo:1, krdo:1, badal:1, mein:1, aur:1
+  };
+  var STYLE_PROMPT_RE = /\b(color|colour|bg|background|theme|dark|light|line|chart|pill|bar|css|style|border|text|font|purple|green|red|blue|white|black|yellow|cyan|amber|pink|orange|glass|neomorphic|shadow|radius|margin|padding|height|width|layout)\b|#[0-9a-f]{3,8}\b/i;
+
+  function loadEnabled() {
+    try {
+      var v = localStorage.getItem(PREF_KEY);
+      return v === null ? true : (v === '1' || v === 'true');
+    } catch (e) { return true; }
+  }
+  function saveEnabled(on) {
+    try { localStorage.setItem(PREF_KEY, on ? '1' : '0'); } catch (e) {}
+  }
+
+  var qEnabled = loadEnabled();
+
+  function cleanPath(p) {
+    return String(p || '').trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+  }
+
+  function fullRepoName(raw) {
+    var r = String(raw || '').trim();
+    if (!r) return 'local';
+    if (r.indexOf('/') >= 0) return r;
+    var u = (typeof window.ghUser === 'string' && window.ghUser.trim()) ? window.ghUser.trim() : '888znq';
+    return u + '/' + r;
+  }
+
+  function isFftbotRepo(repo) {
+    var shortName = String(repo || '').split('/').pop().toLowerCase();
+    return shortName === 'fftbot';
+  }
+
+  function gatherRamFiles() {
+    var map = Object.create(null);
+    var vfs = window.__vfs;
+    if (vfs && vfs.files && Object.keys(vfs.files).length > 0) {
+      if (typeof vfs.syncMirrorFromSource === 'function') {
+        try { vfs.syncMirrorFromSource(); } catch (e) {}
+      }
+      var keys = Object.keys(vfs.files);
+      for (var i = 0; i < keys.length; i++) {
+        var f = vfs.files[keys[i]];
+        if (!f || f.deleted || typeof f.content !== 'string') continue;
+        map[cleanPath(keys[i])] = f.content.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+      }
+    }
+    if (Object.keys(map).length === 0 && typeof window.sourceContent === 'string' && window.sourceContent.length > 0) {
+      var fp = cleanPath(window.ghFilePath || 'index.html') || 'index.html';
+      map[fp] = window.sourceContent.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    }
+    return map;
+  }
+
+  function filePriority(p, skipRootIndex) {
+    if (p === 'public/index.html') return 0;
+    if (p === 'index.html' && !skipRootIndex) return 0;
+    if (/MainActivity\.kt$/i.test(p) || p === 'autotrade.js') return 1;
+    if (p.indexOf('src/') === 0 || /\.kt$/i.test(p)) return 2;
+    if (p === 'settings.js' || p === 'engine.js' || p === 'server.js' || p === 'app.py') return 3;
+    if (/\.(html?|js|ts|css|json|xml|gradle\.kts)$/i.test(p)) return 4;
+    if (p === 'index.html') return 9;
+    return 5;
+  }
+
+  function mergeSpecs(rawSpecs, maxCount) {
+    var byFile = Object.create(null);
+    var fileOrder = [];
+    var specRe = /^(.+):(\d+)-(\d+)$/;
+    for (var i = 0; i < rawSpecs.length; i++) {
+      var m = specRe.exec(String(rawSpecs[i] || '').trim());
+      if (!m) continue;
+      var path = cleanPath(m[1]);
+      var a = parseInt(m[2], 10) || 1;
+      var b = parseInt(m[3], 10) || a;
+      var lo = Math.max(1, Math.min(a, b));
+      var hi = Math.max(lo, Math.max(a, b));
+      if (!byFile[path]) { byFile[path] = []; fileOrder.push(path); }
+      byFile[path].push([lo, hi]);
+    }
+    var out = [];
+    for (var f = 0; f < fileOrder.length; f++) {
+      var fp = fileOrder[f];
+      var ranges = byFile[fp];
+      ranges.sort(function (x, y) { return x[0] - y[0]; });
+      var curLo = ranges[0][0], curHi = ranges[0][1];
+      for (var j = 1; j < ranges.length; j++) {
+        var lo2 = ranges[j][0], hi2 = ranges[j][1];
+        if (lo2 <= curHi + 10) curHi = Math.max(curHi, hi2);
+        else {
+          out.push({ path: fp, start: curLo, end: curHi });
+          curLo = lo2; curHi = hi2;
+        }
+      }
+      out.push({ path: fp, start: curLo, end: curHi });
+      if (out.length >= maxCount) break;
+    }
+    return out.slice(0, maxCount);
+  }
+
+  function extractLiteralValues(prompt) {
+    var found = [];
+    var seen = Object.create(null);
+    function pushVal(v) {
+      var k = v.toLowerCase();
+      if (!v || seen[k]) return;
+      seen[k] = 1;
+      found.push(v);
+    }
+    var pats = [
+      /#[0-9a-fA-F]{3,8}\b/g,
+      /\b\d+(?:\.\d+)?(?:px|rem|em|vh|vw|dvh|%|ms|s|dp|sp)\b/gi,
+      /rgba?\([^)]+\)/gi,
+      /"([^"\n]{1,48})"/g,
+      /'([^'\n]{1,48})'/g
+    ];
+    for (var i = 0; i < pats.length; i++) {
+      var re = pats[i], m;
+      while ((m = re.exec(prompt)) !== null) {
+        pushVal(m[0]);
+      }
+    }
+    return found;
+  }
+
+  function buildFileMapSummary(filesMap, maxFiles) {
+    var keys = Object.keys(filesMap).sort();
+    if (keys.length <= 1) return '';
+    return keys.slice(0, maxFiles || 65).map(function (p) {
+      return '- ' + p + ' (' + filesMap[p].length + 'L)';
+    }).join('\n');
+  }
+
+  function findLateStyleBlock(lines) {
+    // Locate late !important / SIGPILL / fft-5color-lock override CSS block
+    var n = lines.length;
+    for (var i = 0; i < n; i++) {
+      if (lines[i].toLowerCase().indexOf('fft-5color-lock') >= 0) {
+        var e1 = Math.min(n - 1, i + 120);
+        for (var j = i; j <= Math.min(n - 1, i + 160); j++) {
+          if (STYLE_CLOSE_RE.test(lines[j])) { e1 = j; break; }
+        }
+        return [i + 1, e1 + 1];
+      }
+    }
+    for (var k = n - 1; k >= 0; k--) {
+      if (lines[k].indexOf('SIGPILL') >= 0 || lines[k].indexOf('cmp-gate-style') >= 0) {
+        var s2 = Math.max(0, k - 2);
+        var e2 = Math.min(n - 1, k + 90);
+        for (var m = k; m <= Math.min(n - 1, k + 140); m++) {
+          if (STYLE_CLOSE_RE.test(lines[m])) { e2 = m; break; }
+        }
+        return [s2 + 1, e2 + 1];
+      }
+    }
+    // Generic fallback: last <style> block in an HTML file
+    var lastOpen = -1;
+    for (var z = 0; z < n; z++) {
+      if (STYLE_OPEN_RE.test(lines[z])) lastOpen = z;
+    }
+    if (lastOpen >= 0) {
+      var e3 = Math.min(n - 1, lastOpen + 95);
+      for (var q = lastOpen; q <= Math.min(n - 1, lastOpen + 130); q++) {
+        if (STYLE_CLOSE_RE.test(lines[q])) { e3 = q; break; }
+      }
+      return [lastOpen + 1, e3 + 1];
+    }
+    return null;
+  }
+
+  function qLocalAutoSlice(repo, filesMap, prompt, lightshot) {
+    var allPaths = Object.keys(filesMap);
+    if (!allPaths.length) return { text: '', slices: [] };
+
+    var lowPrompt = String(prompt || '').toLowerCase();
+    var fft = isFftbotRepo(repo);
+
+    // Extract keywords identically to LocalRepoCache.kt
+    var rawWords = String(prompt || '').match(/[A-Za-z0-9_./#-]{3,}/g) || [];
+    var keywords = [];
+    var seenKw = Object.create(null);
+    for (var w = 0; w < rawWords.length; w++) {
+      var kw = rawWords[w].toLowerCase().replace(/^#/, '');
+      if (kw.length < 3 || STOP_WORDS[kw] || seenKw[kw]) continue;
+      seenKw[kw] = 1;
+      keywords.push(kw);
+      if (keywords.length >= 5) break;
+    }
+
+    if (fft) {
+      if (lowPrompt.indexOf('chart') >= 0 || lowPrompt.indexOf('tick') >= 0) {
+        keywords.unshift('pc = {');
+        keywords.unshift('tcwrap');
+      }
+      if (lowPrompt.indexOf('background') >= 0 && lowPrompt.indexOf('chart') >= 0) {
+        keywords.unshift('var pc =');
+      }
+      if (lowPrompt.indexOf('ladder') >= 0 || lowPrompt.indexOf('martingale') >= 0) {
+        keywords.unshift('mgsheet');
+      }
+    }
+
+    var hasPublicIndex = !!filesMap['public/index.html'];
+    var skipRootIndex = hasPublicIndex && lowPrompt.indexOf('root index.html') < 0;
+    var orderedPaths = allPaths
+      .filter(function (p) {
+        return p !== 'package-lock.json' && p !== '.gitignore' && !(skipRootIndex && p === 'index.html');
+      })
+      .sort(function (a, b) {
+        var pa = filePriority(a, skipRootIndex);
+        var pb = filePriority(b, skipRootIndex);
+        if (pa !== pb) return pa - pb;
+        return a < b ? -1 : (a > b ? 1 : 0);
+      });
+
+    var rawSpecs = [];
+
+    // 1. Lightshot marked UI ranges get top priority
+    var activeFp = (window.__vfs && window.__vfs.activeFile) ? cleanPath(window.__vfs.activeFile) : (orderedPaths[0] || 'index.html');
+    if (lightshot && lightshot.active && Array.isArray(lightshot.localRanges)) {
+      for (var lr = 0; lr < lightshot.localRanges.length; lr++) {
+        var rg = lightshot.localRanges[lr];
+        if (rg && rg.start) {
+          rawSpecs.push(activeFp + ':' + Math.max(1, rg.start - 6) + '-' + ((rg.end || rg.start) + 6));
+        }
+      }
+    }
+
+    // 2. Explicit filenames mentioned in the prompt (e.g., server.js, MainActivity.kt)
+    for (var k0 = 0; k0 < keywords.length; k0++) {
+      var kFile = keywords[k0];
+      if (kFile.indexOf('.') > 0) {
+        for (var pi = 0; pi < orderedPaths.length; pi++) {
+          var cand = orderedPaths[pi];
+          if (cand.toLowerCase() === kFile || cand.toLowerCase().endsWith('/' + kFile)) {
+            rawSpecs.push(cand + ':1-' + Math.min(120, filesMap[cand].length));
+            break;
+          }
+        }
+      }
+    }
+
+    // 3. Keyword scan across priority-ordered files (L-16..L+26)
+    if (rawSpecs.length < 3) {
+      var kwList = keywords.slice(0, 5);
+      for (var ki = 0; ki < kwList.length; ki++) {
+        var needle = kwList[ki];
+        var kwHits = 0;
+        for (var op = 0; op < orderedPaths.length; op++) {
+          var path = orderedPaths[op];
+          var lines = filesMap[path];
+          for (var li = 0; li < lines.length; li++) {
+            if (lines[li].toLowerCase().indexOf(needle) >= 0) {
+              var ln = li + 1;
+              rawSpecs.push(path + ':' + Math.max(1, ln - 16) + '-' + Math.min(lines.length, ln + 26));
+              kwHits++;
+              li += 20; // skip nearby lines in same hit
+              if (kwHits >= 2) break;
+            }
+          }
+          if (kwHits >= 2 || rawSpecs.length >= 5) break;
+        }
+        if (rawSpecs.length >= 5) break;
+      }
+    }
+
+    // 4. Style/Theme Override Guard (ported from LocalRepoCache.kt L394-410 + generalized for HTML apps)
+    if (STYLE_PROMPT_RE.test(lowPrompt)) {
+      var htmlTarget = filesMap['public/index.html']
+        ? 'public/index.html'
+        : (filesMap[activeFp] && /\.html?$/i.test(activeFp) ? activeFp : (filesMap['index.html'] ? 'index.html' : ''));
+      if (htmlTarget && filesMap[htmlTarget]) {
+        var hLines = filesMap[htmlTarget];
+        rawSpecs.unshift(htmlTarget + ':1-' + Math.min(50, hLines.length));
+        var lockSpan = findLateStyleBlock(hLines);
+        if (lockSpan) {
+          rawSpecs.splice(1, 0, htmlTarget + ':' + lockSpan[0] + '-' + lockSpan[1]);
+        }
+      }
+    }
+
+    // 5. Fallback if nothing matched: first 140 lines of lead/active file
+    if (!rawSpecs.length && orderedPaths.length) {
+      var lead = filesMap[activeFp] ? activeFp : orderedPaths[0];
+      rawSpecs.push(lead + ':1-' + Math.min(140, filesMap[lead].length));
+    }
+
+    var merged = mergeSpecs(rawSpecs, 6);
+    var outBlocks = [];
+    var sentSlices = [];
+    var maxChars = 22000;
+    var usedChars = 0;
+
+    for (var mi = 0; mi < merged.length; mi++) {
+      var sp = merged[mi];
+      var fl = filesMap[sp.path];
+      if (!fl || !fl.length) continue;
+      var lo = Math.max(1, Math.min(fl.length, sp.start));
+      var hi = Math.max(lo, Math.min(fl.length, sp.end));
+      var body = fl.slice(lo - 1, hi).join('\n');
+      var hdr = '==== SLICE: ' + sp.path + ' (L' + lo + '-L' + hi + ' / ' + fl.length + 'L, ram-cache) ====';
+      var chunk = hdr + '\n' + body;
+      if (outBlocks.length > 0 && usedChars + chunk.length > maxChars) break;
+      outBlocks.push(chunk);
+      usedChars += chunk.length;
+      sentSlices.push({ file: sp.path, startLine: lo, endLine: hi, text: body });
+    }
+
+    return { text: outBlocks.join('\n\n'), slices: sentSlices };
+  }
+
+  function collectLiveExtras(filesMap, lightshot) {
+    var extras = [];
+    // Include Lightshot DOM forensics if user marked the UI
+    if (lightshot && lightshot.active && lightshot.visualReport) {
+      extras.push('[LIGHTSHOT VISUAL TARGET]\n' + lightshot.visualReport);
+    } else if (window.__shotInfo) {
+      extras.push(window.__shotInfo);
+    }
+    // Include live preview runtime errors if any
+    try {
+      var pv = document.getElementById('preview');
+      var errs = (pv && pv.contentWindow && Array.isArray(pv.contentWindow.__aiErrs)) ? pv.contentWindow.__aiErrs : [];
+      if (errs.length) {
+        extras.push('[LIVE PREVIEW RUNTIME ERRORS]\n' + errs.slice(0, 5).map(function (e) {
+          return '- ' + e.m + (e.l ? (' (L' + e.l + ')') : '');
+        }).join('\n'));
+      }
+    } catch (e) {}
+    // Include short AI-NOTES if present in the active file
+    try {
+      var activeFp = (window.__vfs && window.__vfs.activeFile) || cleanPath(window.ghFilePath || 'index.html');
+      var ls = filesMap[activeFp];
+      if (ls && ls.length) {
+        var head = ls.slice(0, 40).join('\n');
+        var nm = new RegExp('<!' + '--\\s*AI-NOTES([\\s\\S]*?)-' + '->').exec(head);
+        if (nm && nm[1].trim()) {
+          extras.push('[AI-NOTES]\n' + nm[1].trim().slice(0, 900));
+        }
+      }
+    } catch (e) {}
+    return extras.join('\n\n');
+  }
+
+  function buildQOneShotPayload(prompt, opts) {
+    opts = opts || {};
+    var repoRaw = opts.repo || window.ghCurrentRepo || 'local';
+    var fullRepo = fullRepoName(repoRaw);
+    var filesMap = opts.filesMap || gatherRamFiles();
+    var lightshot = opts.lightshot !== undefined
+      ? opts.lightshot
+      : ((window.__cmpLightshot && typeof window.__cmpLightshot.getState === 'function') ? window.__cmpLightshot.getState() : null);
+
+    var fft = isFftbotRepo(fullRepo);
+    var isMulti = Object.keys(filesMap).length > 1;
+    var fileMapText = isMulti ? buildFileMapSummary(filesMap, 65) : '';
+    var sliced = qLocalAutoSlice(fullRepo, filesMap, prompt, lightshot);
+    var literals = extractLiteralValues(prompt);
+    var extras = collectLiveExtras(filesMap, lightshot);
+
+    var lines = [];
+    lines.push('[Q ONE-SHOT HARDCORE PATCH — Repo: ' + fullRepo + ']');
+    lines.push('[USER REQUEST]');
+    lines.push(String(prompt || '').trim());
+    if (literals.length) {
+      lines.push('EXACT LITERAL VALUES TO PRESERVE: ' + literals.join(', '));
+    }
+
+    if (fileMapText) {
+      lines.push('');
+      lines.push('[REPO FILE MAP]');
+      lines.push(fileMapText);
+    }
+
+    if (extras) {
+      lines.push('');
+      lines.push(extras);
+    }
+
+    if (sliced.text) {
+      lines.push('');
+      lines.push('[LIVE SOURCE CODE]');
+      lines.push(sliced.text);
+    }
+
+    lines.push('');
+    lines.push('[STRICT HARDCORE PATCH RULES]');
+    if (fft) {
+      lines.push('1. Preserve exact requested target (e.g. line color vs background color) and EVERY literal value. Check <style id="fft-5color-lock"> in public/index.html because !important rules there override :root colors.');
+      lines.push('2. TIER-2 COSMETIC FAST-PATH (CRITICAL): For ANY visual, UI, CSS, color, chart, canvas, font, or layout edit in FFTBOT, edit ONLY public/index.html (or public/*) so Render hot-applies live in <500ms with ZERO redeploy. NEVER edit root index.html or server.js unless backend/server logic is explicitly requested.');
+    } else {
+      lines.push('1. Preserve exact requested target (e.g. line color vs background color) and EVERY literal value. Edit ONLY files belonging to ' + fullRepo + '.');
+      lines.push('2. Check late !important override styles (e.g. SIGPILL or final <style> blocks) because !important rules override earlier styles and :root variables.');
+    }
+    lines.push('3. Never invent or paraphrase OLD lines. Copy OLD verbatim from [LIVE SOURCE CODE] above with 2-4 unique surrounding context lines. Double-check balanced brackets, quotes, tags, and valid syntax (use var inside re-executed JS blocks).');
+    lines.push('4. If you genuinely need exact lines from another file or line range first, reply ONLY with:');
+    lines.push(TOK_PULL);
+    lines.push('relative/path:start-end');
+    lines.push(TOK_END_PULL);
+    lines.push('5. Otherwise reply with ONE fenced code block containing ONLY exact Find-and-Replace blocks:');
+    lines.push('==== FILE: relative/path ====');
+    lines.push('<exact unique OLD lines copied verbatim>');
+    lines.push(TOK_SPLIT);
+    lines.push('<NEW lines>');
+    lines.push('(Separate multiple edits with ' + TOK_BLOCK + ' on its own line. Use (CREATE) or (DELETE) in the FILE header only when creating/deleting files.)');
+    lines.push('6. End right after the closing code fence with ONLY: ' + TOK_END_PATCH);
+
+    var body = lines.join('\n');
+    if (window.__v5Ctx && typeof window.__v5Ctx.registerSentSlices === 'function' && !opts.dryRun) {
+      try { window.__v5Ctx.registerSentSlices(sliced.slices, 'q-oneshot'); } catch (e) {}
+    }
+    return {
+      payload: body + PAYLOAD_SIG,
+      body: body,
+      slices: sliced.slices,
+      repo: fullRepo
+    };
+  }
+
+  // Port of GitHubRepoEngine.kt step-2 trimmed-line fallback matcher (eliminates whitespace-drift misses)
+  function installTrimmedLineMatcher() {
+    if (typeof window.findFingerprintedChunk !== 'function' || window.findFingerprintedChunk.__qTrimWrapped) return;
+    var origFind = window.findFingerprintedChunk;
+    window.findFingerprintedChunk = function (source, chunk) {
+      var res = origFind(source, chunk);
+      if (res) return res;
+      if (!source || !chunk) return null;
+      var normChunk = String(chunk).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      var oldLines = normChunk.split('\n');
+      while (oldLines.length && !oldLines[0].trim()) oldLines.shift();
+      while (oldLines.length && !oldLines[oldLines.length - 1].trim()) oldLines.pop();
+      if (!oldLines.length) return null;
+      var oldTrimmed = oldLines.map(function (l) { return l.trim(); });
+
+      var srcLines = String(source).split('\n');
+      var limit = srcLines.length - oldTrimmed.length;
+      if (limit < 0) return null;
+
+      var matches = [];
+      for (var i = 0; i <= limit; i++) {
+        var ok = true;
+        for (var j = 0; j < oldTrimmed.length; j++) {
+          if (srcLines[i + j].trim() !== oldTrimmed[j]) { ok = false; break; }
+        }
+        if (ok) {
+          matches.push(i);
+          if (matches.length > 1) break;
+        }
+      }
+      if (!matches.length) return null;
+
+      var startLine = matches[0];
+      var endLine = startLine + oldTrimmed.length - 1;
+      var startIdx = 0;
+      for (var k = 0; k < startLine; k++) startIdx += srcLines[k].length + 1;
+      var endIdx = startIdx;
+      for (var m = startLine; m <= endLine; m++) {
+        endIdx += srcLines[m].length + (m < endLine ? 1 : 0);
+      }
+      var matchedText = source.slice(startIdx, endIdx);
+      var baseIndent = (srcLines[startLine].match(/^[ \t]*/) || [''])[0];
+      var out = {
+        originalText: matchedText,
+        startIndex: startIdx,
+        endIndex: endIdx,
+        baseIndent: baseIndent,
+        confidence: 98,
+        isFuzzy: true
+      };
+      if (matches.length > 1) out.ambiguous = true;
+      return out;
+    };
+    window.findFingerprintedChunk.__qTrimWrapped = true;
+  }
+
+  function syncVisualState() {
+    var qBtn = document.getElementById('qOneShotBtn');
+    var pBtn = document.getElementById('payloadBtn');
+    var inp  = document.getElementById('aiInstruction');
+    if (qBtn) {
+      qBtn.classList.toggle('q1-on', qEnabled);
+      qBtn.title = qEnabled
+        ? 'Q One-Shot Hardcore Mode (ON): 0ms RAM auto-slice + strict 1-shot patch rules. Click to switch to NEIL/V5.'
+        : 'Q One-Shot Hardcore Mode (OFF): using CMP NEIL/V5. Click to enable 888znq/Q 1-shot mode.';
+    }
+    if (pBtn) {
+      var hasTxt = !!(inp && inp.value && inp.value.trim().length > 0);
+      pBtn.classList.toggle('q1-armed', qEnabled && hasTxt);
+      if (qEnabled && hasTxt) {
+        pBtn.title = 'Q1 One-Shot Hardcore: Build & copy/send 3-in-1 patch payload';
+      }
+    }
+  }
+
+  function ensureButton() {
+    var pBtn = document.getElementById('payloadBtn');
+    if (!pBtn || !pBtn.parentNode) return;
+    if (!document.getElementById('qOneShotBtn')) {
+      var btn = document.createElement('button');
+      btn.id = 'qOneShotBtn';
+      btn.type = 'button';
+      btn.className = 'btn';
+      btn.textContent = 'Q1';
+      pBtn.parentNode.insertBefore(btn, pBtn);
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        qEnabled = !qEnabled;
+        saveEnabled(qEnabled);
+        syncVisualState();
+        if (typeof window.toast === 'function') {
+          window.toast(
+            qEnabled
+              ? '⚡ Q1 One-Shot Hardcore ON (0ms RAM slice + strict 1-shot rules)'
+              : '🧠 Q1 OFF — switched back to CMP NEIL/V5',
+            2600
+          );
+        }
+      });
+    }
+    var inp = document.getElementById('aiInstruction');
+    if (inp && !inp.__q1Bound) {
+      inp.__q1Bound = true;
+      inp.addEventListener('input', syncVisualState);
+    }
+    syncVisualState();
+  }
+
+  async function fireQOneShot() {
+    var inp = document.getElementById('aiInstruction');
+    var rawInstr = inp ? String(inp.value || '').trim() : '';
+    if (!rawInstr) {
+      if (typeof window.toast === 'function') window.toast('⚠️ Type your patch instruction first', 2200);
+      if (inp) inp.focus();
+      return;
+    }
+    var filesMap = gatherRamFiles();
+    if (!Object.keys(filesMap).length) {
+      if (typeof window.toast === 'function') window.toast('❌ No repo or source file loaded yet', 2800);
+      return;
+    }
+
+    var built = buildQOneShotPayload(rawInstr, { filesMap: filesMap });
+    var payload = built.payload;
+
+    try {
+      window.lastClip = payload;
+      var sent = window.__extSend ? window.__extSend(payload) : false;
+      window.__shotUsed = false;
+      if (sent && window.__shotBlob && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': window.__shotBlob })]);
+          window.__shotUsed = true;
+        } catch (shErr) {}
+      }
+      if (!window.__shotUsed) {
+        try {
+          await window.__copyText(payload);
+        } catch (cwErr) {
+          if (!sent && !(window.__extCopy && window.__extCopy(payload))) throw cwErr;
+        }
+      }
+      if (window.__shotUsed) {
+        if (window.__shotClear) window.__shotClear();
+      } else if (window.__shotBlob && window.__shotPending) {
+        window.__shotPending();
+      } else if (window.__shotClear && window.__shotInfo) {
+        window.__shotClear();
+      }
+
+      window._payloadSeq = (window._payloadSeq || 0) + 1;
+      if (window.__apMarkSeen) window.__apMarkSeen(payload);
+      if (window.__patchLoop) {
+        window.__patchLoop.start(
+          26,
+          sent
+            ? ('⚡ Q1 One-Shot sent (' + built.slices.length + ' slice' + (built.slices.length === 1 ? '' : 's') + ') — awaiting patch…')
+            : ('⚡ Q1 One-Shot copied (' + built.slices.length + ' slice' + (built.slices.length === 1 ? '' : 's') + ') — paste into AI'),
+          { phase: 'code' }
+        );
+      }
+      if (typeof window.toast === 'function') {
+        window.toast(
+          (sent ? '⚡ Q1 One-Shot SENT' : '⚡ Q1 One-Shot COPIED') +
+            ' (' + built.slices.length + ' slice' + (built.slices.length === 1 ? '' : 's') + ', ' + Math.round(built.body.length / 100) / 10 + 'KB)',
+          2800
+        );
+      }
+      var stL = document.getElementById('statusLeft');
+      if (stL) stL.textContent = '⚡ Q1 One-Shot ready (' + built.repo + ' · ' + built.slices.length + ' slices)';
+      if (window._autoArm) window._autoArm(rawInstr);
+      else if (inp) inp.value = '';
+      syncVisualState();
+    } catch (err) {
+      if (typeof window.toast === 'function') {
+        window.toast('❌ Q1 copy failed: ' + ((err && err.message) || err), 6000);
+      }
+    }
+  }
+
+  // Intercept #payloadBtn at document capture phase (runs BEFORE #payloadBtn capture/bubble listeners)
+  if (typeof document !== 'undefined' && !window.__q1DocHooked) {
+    window.__q1DocHooked = true;
+    document.addEventListener('click', function (e) {
+      if (!qEnabled) return;
+      var pBtn = e.target && e.target.closest ? e.target.closest('#payloadBtn') : null;
+      if (!pBtn) return;
+      var inp = document.getElementById('aiInstruction');
+      var txt = inp ? String(inp.value || '').trim() : '';
+      // Let explicit native passthrough commands (@tags, old => new) use CMP's native handlers
+      if (!txt || txt.indexOf('=>') >= 0 || /@[\w$-]+/.test(txt)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      fireQOneShot();
+    }, true);
+  }
+
+  installTrimmedLineMatcher();
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensureButton);
+    else ensureButton();
+    setTimeout(ensureButton, 500);
+  }
+
+  window.__qOneShot = {
+    isEnabled: function () { return qEnabled; },
+    setEnabled: function (on) { qEnabled = !!on; saveEnabled(qEnabled); syncVisualState(); },
+    autoSlice: qLocalAutoSlice,
+    buildPayload: buildQOneShotPayload,
+    fire: fireQOneShot
+  };
+})();
+</script>
+<!-- CMP_Q_ONESHOT_END -->
 </body>
 </html>
