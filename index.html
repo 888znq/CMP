@@ -1497,32 +1497,15 @@ html.in-pv #neilPop { display: none !important; }
 <!-- CMP_NEIL_STYLE_END -->
 <!-- CMP_Q_ONESHOT_STYLE_START -->
 <style id="cmp-q-oneshot-style">
-html:root body.compact-layout #controlBar #qOneShotBtn {
-  background: #334155 !important;
-  color: #e2e8f0 !important;
-  -webkit-text-fill-color: #e2e8f0 !important;
-  flex: 0 0 auto !important;
-  min-width: 34px !important;
-  padding: 0 9px !important;
-  font-size: 11px !important;
-  font-weight: 800 !important;
-  letter-spacing: 0.4px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  cursor: pointer !important;
-}
-html:root body.compact-layout #controlBar #qOneShotBtn.q1-on {
-  background: #00f58a !important;
-  color: #000432 !important;
-  -webkit-text-fill-color: #000432 !important;
-  box-shadow: inset 0 -3px 0 #000432 !important;
-}
 html:root body.compact-layout #controlBar #payloadBtn.q1-armed {
   background: #00f5d4 !important;
   color: #000432 !important;
   -webkit-text-fill-color: #000432 !important;
   animation: none !important;
+}
+body.q1-active #neilStrip,
+body.q1-active #neilPop {
+  display: none !important;
 }
 </style>
 <!-- CMP_Q_ONESHOT_STYLE_END -->
@@ -16152,54 +16135,40 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
 
   function syncVisualState() {
-    var qBtn = document.getElementById('qOneShotBtn');
+    if (document.body) document.body.classList.toggle('q1-active', qEnabled);
+    var oldBtn = document.getElementById('qOneShotBtn');
+    if (oldBtn && oldBtn.parentNode) oldBtn.parentNode.removeChild(oldBtn);
     var pBtn = document.getElementById('payloadBtn');
     var inp  = document.getElementById('aiInstruction');
-    if (qBtn) {
-      qBtn.classList.toggle('q1-on', qEnabled);
-      qBtn.title = qEnabled
-        ? 'Q One-Shot Hardcore Mode (ON): 0ms RAM auto-slice + strict 1-shot patch rules. Click to switch to NEIL/V5.'
-        : 'Q One-Shot Hardcore Mode (OFF): using CMP NEIL/V5. Click to enable 888znq/Q 1-shot mode.';
-    }
     if (pBtn) {
       var hasTxt = !!(inp && inp.value && inp.value.trim().length > 0);
       pBtn.classList.toggle('q1-armed', qEnabled && hasTxt);
-      if (qEnabled && hasTxt) {
-        pBtn.title = 'Q1 One-Shot Hardcore: Build & copy/send 3-in-1 patch payload';
+      if (qEnabled) {
+        pBtn.title = 'Q1 One-Shot Hardcore: Click ▲ to send 3-in-1 patch payload (Shift+Right-Click to toggle NEIL)';
       }
     }
   }
 
   function ensureButton() {
-    var pBtn = document.getElementById('payloadBtn');
-    if (!pBtn || !pBtn.parentNode) return;
-    if (!document.getElementById('qOneShotBtn')) {
-      var btn = document.createElement('button');
-      btn.id = 'qOneShotBtn';
-      btn.type = 'button';
-      btn.className = 'btn';
-      btn.textContent = 'Q1';
-      pBtn.parentNode.insertBefore(btn, pBtn);
-      btn.addEventListener('click', function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        qEnabled = !qEnabled;
-        saveEnabled(qEnabled);
-        syncVisualState();
-        if (typeof window.toast === 'function') {
-          window.toast(
-            qEnabled
-              ? '⚡ Q1 One-Shot Hardcore ON (0ms RAM slice + strict 1-shot rules)'
-              : '🧠 Q1 OFF — switched back to CMP NEIL/V5',
-            2600
-          );
-        }
-      });
-    }
     var inp = document.getElementById('aiInstruction');
     if (inp && !inp.__q1Bound) {
       inp.__q1Bound = true;
       inp.addEventListener('input', syncVisualState);
+    }
+    var pBtn = document.getElementById('payloadBtn');
+    if (pBtn && !pBtn.__q1CtxBound) {
+      pBtn.__q1CtxBound = true;
+      pBtn.addEventListener('contextmenu', function (e) {
+        if (!e.shiftKey) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        qEnabled = !qEnabled;
+        saveEnabled(qEnabled);
+        syncVisualState();
+        if (typeof window.toast === 'function') {
+          window.toast(qEnabled ? '⚡ Q1 One-Shot Hardcore ON' : '🧠 Switched to CMP NEIL/V5', 2400);
+        }
+      }, true);
     }
     syncVisualState();
   }
