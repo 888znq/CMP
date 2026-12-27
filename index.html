@@ -15829,6 +15829,38 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     return null;
   }
 
+  function extractRankedKeywords(prompt) {
+    var text = String(prompt || '');
+    var high = [];
+    var normal = [];
+    var seen = Object.create(null);
+
+    function addTok(list, raw) {
+      var clean = String(raw || '').replace(/^[#.\s(]+|[.,;:!?)\]}'"]+$/g, '').trim();
+      var lo = clean.toLowerCase();
+      if (lo.length < 3 || STOP_WORDS[lo] || seen[lo]) return;
+      seen[lo] = 1;
+      list.push(lo);
+    }
+
+    // Priority 1: CSS #ids, .classes, function calls fn(...) / fn(), camelCase/kebab-case/snake_case, filenames
+    var codeMatches = text.match(/(?:[#.]?[A-Za-z][A-Za-z0-9_-]*[A-Za-z0-9])(?:\([^)\n]{0,24}\))?|[A-Za-z0-9_./-]+\.[A-Za-z]{2,5}/g) || [];
+    for (var i = 0; i < codeMatches.length; i++) {
+      var tok = codeMatches[i];
+      var hasCall = /\([^)\n]{0,24}\)$/.test(tok);
+      var isCodeLike = /^[#.]/.test(tok) || hasCall || /[_-]/.test(tok) || /[a-z][A-Z]/.test(tok) || /\.[a-z]{2,5}$/i.test(tok);
+      if (isCodeLike) addTok(high, tok.replace(/\([^)\n]{0,24}\)$/, ''));
+    }
+
+    // Priority 2: General words across the entire prompt
+    var words = text.match(/[A-Za-z0-9_./#-]{3,}/g) || [];
+    for (var j = 0; j < words.length; j++) {
+      addTok(normal, words[j]);
+    }
+
+    return high.concat(normal).slice(0, 48);
+  }
+
   function qLocalAutoSlice(repo, filesMap, prompt, lightshot) {
     var allPaths = Object.keys(filesMap);
     if (!allPaths.length) return { text: '', slices: [] };
@@ -15836,17 +15868,22 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var lowPrompt = String(prompt || '').toLowerCase();
     var fft = isFftbotRepo(repo);
 
-    // Extract keywords identically to LocalRepoCache.kt
-    var rawWords = String(prompt || '').match(/[A-Za-z0-9_./#-]{3,}/g) || [];
-    var keywords = [];
-    var seenKw = Object.create(null);
-    for (var w = 0; w < rawWords.length; w++) {
-      var kw = rawWords[w].toLowerCase().replace(/^#/, '');
-      if (kw.length < 3 || STOP_WORDS[kw] || seenKw[kw]) continue;
-      seenKw[kw] = 1;
-      keywords.push(kw);
-      if (keywords.length >= 5) break;
+    // Fast-path: compact single-file apps (<= 650 lines & <= 34 KB) -> send 100% verbatim so 0 ===PULL=== hops ever occur
+    if (allPaths.length === 1) {
+      var onlyPath = allPaths[0];
+      var onlyLines = filesMap[onlyPath];
+      var fullText = onlyLines.join('\n');
+      if (onlyLines.length <= 650 && fullText.length <= 34000) {
+        var wholeHdr = '==== SLICE: ' + onlyPath + ' (L1-L' + onlyLines.length + ' / ' + onlyLines.length + 'L, full-file ram-cache) ====';
+        return {
+          text: wholeHdr + '\n' + fullText,
+          slices: [{ file: onlyPath, startLine: 1, endLine: onlyLines.length, text: fullText }]
+        };
+      }
     }
+
+    // Extract code identifiers FIRST (#id, .class, fnName, kebab-case, filenames), then general words
+    var keywords = extractRankedKeywords(prompt);
 
     if (fft) {
       if (lowPrompt.indexOf('chart') >= 0 || lowPrompt.indexOf('tick') >= 0) {
@@ -15894,38 +15931,34 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         for (var pi = 0; pi < orderedPaths.length; pi++) {
           var cand = orderedPaths[pi];
           if (cand.toLowerCase() === kFile || cand.toLowerCase().endsWith('/' + kFile)) {
-            rawSpecs.push(cand + ':1-' + Math.min(120, filesMap[cand].length));
+            rawSpecs.push(cand + ':1-' + Math.min(140, filesMap[cand].length));
             break;
           }
         }
       }
     }
 
-    // 3. Keyword scan across priority-ordered files (L-16..L+26)
-    if (rawSpecs.length < 3) {
-      var kwList = keywords.slice(0, 5);
-      for (var ki = 0; ki < kwList.length; ki++) {
-        var needle = kwList[ki];
-        var kwHits = 0;
-        for (var op = 0; op < orderedPaths.length; op++) {
-          var path = orderedPaths[op];
-          var lines = filesMap[path];
-          for (var li = 0; li < lines.length; li++) {
-            if (lines[li].toLowerCase().indexOf(needle) >= 0) {
-              var ln = li + 1;
-              rawSpecs.push(path + ':' + Math.max(1, ln - 16) + '-' + Math.min(lines.length, ln + 26));
-              kwHits++;
-              li += 20; // skip nearby lines in same hit
-              if (kwHits >= 2) break;
-            }
+    // 3. Scan prioritized identifiers/keywords across ordered files (zero-hit prose words don't waste slots)
+    for (var ki = 0; ki < keywords.length && rawSpecs.length < 14; ki++) {
+      var needle = keywords[ki];
+      var kwHits = 0;
+      for (var op = 0; op < orderedPaths.length; op++) {
+        var path = orderedPaths[op];
+        var lines = filesMap[path];
+        for (var li = 0; li < lines.length; li++) {
+          if (lines[li].toLowerCase().indexOf(needle) >= 0) {
+            var ln = li + 1;
+            rawSpecs.push(path + ':' + Math.max(1, ln - 14) + '-' + Math.min(lines.length, ln + 26));
+            kwHits++;
+            li += 22;
+            if (kwHits >= 2) break;
           }
-          if (kwHits >= 2 || rawSpecs.length >= 5) break;
         }
-        if (rawSpecs.length >= 5) break;
+        if (kwHits >= 2 || rawSpecs.length >= 14) break;
       }
     }
 
-    // 4. Style/Theme Override Guard (ported from LocalRepoCache.kt L394-410 + generalized for HTML apps)
+    // 4. Style/Theme Override Guard (ported from LocalRepoCache.kt + generalized for HTML apps)
     if (STYLE_PROMPT_RE.test(lowPrompt)) {
       var htmlTarget = filesMap['public/index.html']
         ? 'public/index.html'
@@ -15940,16 +15973,16 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       }
     }
 
-    // 5. Fallback if nothing matched: first 140 lines of lead/active file
+    // 5. Fallback if nothing matched: first 160 lines of lead/active file
     if (!rawSpecs.length && orderedPaths.length) {
       var lead = filesMap[activeFp] ? activeFp : orderedPaths[0];
-      rawSpecs.push(lead + ':1-' + Math.min(140, filesMap[lead].length));
+      rawSpecs.push(lead + ':1-' + Math.min(160, filesMap[lead].length));
     }
 
-    var merged = mergeSpecs(rawSpecs, 6);
+    var merged = mergeSpecs(rawSpecs, 10);
     var outBlocks = [];
     var sentSlices = [];
-    var maxChars = 22000;
+    var maxChars = 32000;
     var usedChars = 0;
 
     for (var mi = 0; mi < merged.length; mi++) {
@@ -15969,7 +16002,6 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
     return { text: outBlocks.join('\n\n'), slices: sentSlices };
   }
-
   function collectLiveExtras(filesMap, lightshot) {
     var extras = [];
     // Include Lightshot DOM forensics if user marked the UI
