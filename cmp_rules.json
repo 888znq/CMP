@@ -1,5 +1,5 @@
 {
-  "version": 19,
+  "version": 20,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -201,15 +201,15 @@
     },
     "mein": {
       "app/src/main/java/com/q/app/GeminiLiveVoice.kt": 16,
-      "voice-live.js": 32
+      "voice-live.js": 48
     },
     "jab": {
       "app/src/main/java/com/q/app/GeminiLiveVoice.kt": 16,
-      "voice-live.js": 32
+      "voice-live.js": 48
     },
     "charon": {
       "app/src/main/java/com/q/app/GeminiLiveVoice.kt": 16,
-      "voice-live.js": 32
+      "voice-live.js": 48
     }
   }
 }
