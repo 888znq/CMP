@@ -1,5 +1,5 @@
 {
-  "version": 22,
+  "version": 23,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -186,7 +186,9 @@
       "index.html": 16
     },
     "coordinated": {
-      "index.html": 16
+      "index.html": 16,
+      "app/src/main/java/com/q/app/MainActivity.kt": 16,
+      "app/src/main/java/com/q/app/GitHubRepoEngine.kt": 16
     },
     "upgrades": {
       "index.html": 16
@@ -223,6 +225,14 @@
     "payload": {
       "app/src/main/java/com/q/app/DirectApiPatchLoop.kt": 16,
       "index.html": 8
+    },
+    "perform": {
+      "app/src/main/java/com/q/app/MainActivity.kt": 16,
+      "app/src/main/java/com/q/app/GitHubRepoEngine.kt": 16
+    },
+    "one-shot": {
+      "app/src/main/java/com/q/app/MainActivity.kt": 16,
+      "app/src/main/java/com/q/app/GitHubRepoEngine.kt": 16
     }
   }
 }
