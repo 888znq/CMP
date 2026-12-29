@@ -1,5 +1,5 @@
 {
-  "version": 20,
+  "version": 21,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -125,6 +125,7 @@
     "aur": "and"
   },
   "rules": [
+    "Check imports, types, and referenced symbols across files so CI/Gradle builds pass cleanly.",
     "Verify balanced brackets, quotes, tags, and valid JS/CSS syntax in NEW code.",
     "Preserve exact whitespace and indentation inside OLD blocks; never paraphrase.",
     "Use ==== FILE: <path> ====, non-empty OLD, ===SPLIT===, differing NEW, and ===END_PATCH===.",
@@ -210,6 +211,15 @@
     "charon": {
       "app/src/main/java/com/q/app/GeminiLiveVoice.kt": 16,
       "voice-live.js": 48
+    },
+    "check": {
+      "app/src/main/java/com/q/app/DirectApiPatchLoop.kt": 16
+    },
+    "say": {
+      "app/src/main/java/com/q/app/DirectApiPatchLoop.kt": 16
+    },
+    "payload": {
+      "app/src/main/java/com/q/app/DirectApiPatchLoop.kt": 16
     }
   }
 }
