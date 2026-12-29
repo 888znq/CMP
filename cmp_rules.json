@@ -1,5 +1,5 @@
 {
-  "version": 21,
+  "version": 22,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -213,13 +213,16 @@
       "voice-live.js": 48
     },
     "check": {
-      "app/src/main/java/com/q/app/DirectApiPatchLoop.kt": 16
+      "app/src/main/java/com/q/app/DirectApiPatchLoop.kt": 16,
+      "index.html": 8
     },
     "say": {
-      "app/src/main/java/com/q/app/DirectApiPatchLoop.kt": 16
+      "app/src/main/java/com/q/app/DirectApiPatchLoop.kt": 16,
+      "index.html": 8
     },
     "payload": {
-      "app/src/main/java/com/q/app/DirectApiPatchLoop.kt": 16
+      "app/src/main/java/com/q/app/DirectApiPatchLoop.kt": 16,
+      "index.html": 8
     }
   }
 }
