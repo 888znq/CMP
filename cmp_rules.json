@@ -1,5 +1,5 @@
 {
-  "version": 24,
+  "version": 25,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -242,6 +242,15 @@
     },
     "src": {
       "index.html": 8
+    },
+    "last": {
+      "app/src/main/java/com/q/app/ZoneSwipeLauncher.kt": 16
+    },
+    "push": {
+      "app/src/main/java/com/q/app/ZoneSwipeLauncher.kt": 16
+    },
+    "which": {
+      "app/src/main/java/com/q/app/ZoneSwipeLauncher.kt": 16
     }
   }
 }
