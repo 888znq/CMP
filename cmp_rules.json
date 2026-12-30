@@ -1,5 +1,5 @@
 {
-  "version": 23,
+  "version": 24,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -233,6 +233,15 @@
     "one-shot": {
       "app/src/main/java/com/q/app/MainActivity.kt": 16,
       "app/src/main/java/com/q/app/GitHubRepoEngine.kt": 16
+    },
+    "share": {
+      "index.html": 8
+    },
+    "app": {
+      "index.html": 8
+    },
+    "src": {
+      "index.html": 8
     }
   }
 }
