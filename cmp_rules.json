@@ -1,5 +1,5 @@
 {
-  "version": 29,
+  "version": 30,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -264,6 +264,15 @@
     },
     "colourful": {
       "index.html": 5
+    },
+    "these": {
+      "public/index.html": 16
+    },
+    "two": {
+      "public/index.html": 16
+    },
+    "texts": {
+      "public/index.html": 16
     }
   }
 }
