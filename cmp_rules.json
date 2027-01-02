@@ -1,5 +1,5 @@
 {
-  "version": 28,
+  "version": 29,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -139,7 +139,7 @@
   "symbolBoosts": {},
   "fileBoosts": {
     "theme": {
-      "index.html": 13
+      "index.html": 29
     },
     "amber": {
       "index.html": 8
@@ -184,7 +184,7 @@
       "index.html": 24
     },
     "some": {
-      "index.html": 29
+      "index.html": 45
     },
     "four": {
       "index.html": 16
@@ -260,7 +260,7 @@
       "index.html": 8
     },
     "chnage": {
-      "index.html": 5
+      "index.html": 21
     },
     "colourful": {
       "index.html": 5
