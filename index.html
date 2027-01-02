@@ -2726,11 +2726,16 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   document.getElementById('errCopyBtn').addEventListener('click', async () => {
     try {
       var S = '===' + 'SPLIT' + '===';
-      var report = 'PATCH ERROR \u2014 your last patch was not applied. Fix it and resend in ONE fenced code block (OLD\\n' + S + '\\nNEW) followed by ===' + 'END_PATCH' + '=== on its own line after the closing fence. Or emit ===' + 'PULL' + '=== ... ===' + 'END_PULL' + '=== if you need fresher lines.\n\nError: ' + _lastErrMsg;
-      if (/^(Chunk not found|Ambiguous|Low confidence)/.test(_lastErrMsg) && window._failOld && sourceContent) {
+      var _useUopErr = !!(window.__unifiedOp && window.__unifiedOp.isEnabled() && (window._lastUnifiedFailSlice || /^UNIFIED PATCH ERROR/i.test(_lastErrMsg)));
+      var report = _useUopErr
+        ? ('UNIFIED PATCH ERROR \u2014 your last @OP patch was not applied. Fix it and resend ONE fenced @OP block ending with @END_UNIFIED (zero OLD blocks, exact line:hash anchors).\n\nError: ' + _lastErrMsg)
+        : ('PATCH ERROR \u2014 your last patch was not applied. Fix it and resend in ONE fenced code block (OLD\\n' + S + '\\nNEW) followed by ===' + 'END_PATCH' + '=== on its own line after the closing fence. Or emit ===' + 'PULL' + '=== ... ===' + 'END_PULL' + '=== if you need fresher lines.\n\nError: ' + _lastErrMsg);
+      if (_useUopErr && window._lastUnifiedFailSlice) {
+        report += '\n\nFRESH HASH-ANCHORED CODE (address lines strictly using these line:hash anchors):\n\n' + window._lastUnifiedFailSlice;
+      } else if (/^(Chunk not found|Ambiguous|Low confidence)/.test(_lastErrMsg) && window._failOld && sourceContent) {
         try {
           var failSlice = (window.__v5Ctx && window.__v5Ctx.sliceAroundFail(sourceContent, window._failOld)) || liteSource(sourceContent, window._failOld);
-          if (failSlice) report += '\n\nCURRENT CODE (copy exact OLD lines from here):\n\n' + failSlice;
+          if (failSlice) report += '\n\nCURRENT CODE:\n\n' + failSlice;
         } catch (eSlice) {}
       }
       lastClip = report;
@@ -3716,14 +3721,18 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         TOK_END_PULL,
         '(Combine multiple lines in one pull block; CMP intercepts it and replies with ONLY those exact lines. Unchanged slices already in chat are deduplicated\u2014reuse them or prefix force: to reprint.)',
         '',
-        '=== STEP B: STRICT PATCH FORMAT (WHEN READY TO PATCH) ===',
-        'Output the ENTIRE patch inside ONE fenced code block (minimal 2-4 unique OLD context lines):',
-        '==== FILE: ' + fp + ' ====',
-        '<exact unique OLD lines>',
-        TOK_SPLIT,
-        '<NEW lines>',
-        '(Separate multiple edits with ' + TOK_BLOCK + ' on its own line; use var instead of const/let inside re-executed blocks; never leave brackets/parens unclosed.)',
-        'Immediately after the closing triple-backtick fence, output ONLY the single line ' + TOK_END_PATCH + ' so CMP auto-applies, renders Temp View, pushes, and refreshes.',
+        (window.__unifiedOp && window.__unifiedOp.isEnabled()
+          ? window.__unifiedOp.getFormatPromptBlock(fp, false)
+          : [
+              '=== STEP B: STRICT PATCH FORMAT (WHEN READY TO PATCH) ===',
+              'Output the ENTIRE patch inside ONE fenced code block (minimal 2-4 unique OLD context lines):',
+              '==== FILE: ' + fp + ' ====',
+              '<exact unique OLD lines>',
+              TOK_SPLIT,
+              '<NEW lines>',
+              '(Separate multiple edits with ' + TOK_BLOCK + ' on its own line; use var instead of const/let inside re-executed blocks; never leave brackets/parens unclosed.)',
+              'Immediately after the closing triple-backtick fence, output ONLY the single line ' + TOK_END_PATCH + ' so CMP auto-applies, renders Temp View, pushes, and refreshes.'
+            ].join('\n')),
         'If a task is ambiguous or cannot be patched, explain briefly and end with ' + TOK_NEED_USER + ' on its own line so CMP pauses without retrying.'
       ];
       if (Array.isArray(extraBlocks) && extraBlocks.length) {
@@ -3762,18 +3771,24 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
             var repo = ghCurrentRepo || 'local';
             var fp = cleanPath(ghFilePath || 'index.html') || 'index.html';
             var replyMsg = '';
+            var _uopV5 = !!(window.__unifiedOp && window.__unifiedOp.isEnabled());
             if (pullHopCount > MAX_PULL_HOPS) {
-              replyMsg = '[CMP INTERNAL SLICE CAP] Maximum pull hops (' + MAX_PULL_HOPS + ') reached for this task. Produce the final patch now using the code already in chat (==== FILE: ' + fp + ' ====, unique OLD, ' + TOK_SPLIT + ', NEW, and ' + TOK_END_PATCH + ' after the closing fence).';
+              replyMsg = _uopV5
+                ? ('[CMP INTERNAL SLICE CAP] Maximum pull hops (' + MAX_PULL_HOPS + ') reached. Produce the final fenced @OP patch ending with @END_UNIFIED now using the hash-anchored lines already in chat.')
+                : ('[CMP INTERNAL SLICE CAP] Maximum pull hops (' + MAX_PULL_HOPS + ') reached for this task. Produce the final patch now using the code already in chat (==== FILE: ' + fp + ' ====, unique OLD, ' + TOK_SPLIT + ', NEW, and ' + TOK_END_PATCH + ' after the closing fence).');
             } else {
               var pullPct = Math.min(50, 22 + pullHopCount * 6);
               if (window.__patchLoop) window.__patchLoop.set(pullPct, '\uD83D\uDCE5 Pull hop ' + pullHopCount + '/' + MAX_PULL_HOPS + '\u2026', { phase: 'pull' });
               pullTurnCounter++;
               var res = resolvePullSpecs(sourceContent, fp, pullReq.specs, 'pull#' + pullTurnCounter);
+              var sliceOut = _uopV5 ? window.__unifiedOp.anchorSliceText(res.text) : res.text;
               replyMsg = [
                 '[CMP INTERNAL SLICE #' + pullHopCount + '/' + MAX_PULL_HOPS + ' \u2014 ' + repo + ']',
-                res.text,
+                sliceOut,
                 '',
-                'If you need another slice, emit ' + TOK_PULL + ' ... ' + TOK_END_PULL + ' in a fenced code block. Otherwise emit ONE fenced patch block (==== FILE: ' + fp + ' ====, unique OLD, ' + TOK_SPLIT + ', NEW) + ' + TOK_END_PATCH + '.'
+                _uopV5
+                  ? ('If you need another slice, emit ' + TOK_PULL + ' ... ' + TOK_END_PULL + '. Otherwise emit ONE fenced @OP patch block (ZERO OLD blocks, exact line:hash anchors) ending with @END_UNIFIED.')
+                  : ('If you need another slice, emit ' + TOK_PULL + ' ... ' + TOK_END_PULL + ' in a fenced code block. Otherwise emit ONE fenced patch block (==== FILE: ' + fp + ' ====, unique OLD, ' + TOK_SPLIT + ', NEW) + ' + TOK_END_PATCH + '.')
               ].join('\n');
             }
             var payload = replyMsg + '\u200B\u200B\u200B';
@@ -3820,6 +3835,9 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       if (hitIdx >= 0) {
         var s = Math.max(1, hitIdx - 18);
         var e = Math.min(lines.length, hitIdx + 35);
+        if (window.__unifiedOp && window.__unifiedOp.isEnabled()) {
+          return window.__unifiedOp.formatSlice(fp, lines, s, e);
+        }
         return '==== SLICE: ' + fp + ' (L' + s + '-L' + e + ' / ' + lines.length + 'L) ====\n' + lines.slice(s - 1, e).join('\n');
       }
       return '';
@@ -3836,6 +3854,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       sliceAroundFail: sliceAroundFail,
       hasEndPatch: function (txt) {
         var s = String(txt || '');
+        if (window.__unifiedOp && window.__unifiedOp.hasEndUnified(s)) return true;
         return s.indexOf(TOK_END_PATCH) >= 0 && s.lastIndexOf(TOK_END_PATCH) > s.lastIndexOf(TOK_SPLIT);
       },
       hasNeedUser: function (txt) {
@@ -4599,7 +4618,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       readClip(pvFocused || fromPreview ? pvWin : null, !!fromPreview, pvTarget || null).then(function (text) {
               reading = false;
               text = text || '';
-              var isPatch = text.indexOf(SPLIT_MARK) >= 0;
+              var isUnified = !!(window.__unifiedOp && window.__unifiedOp.isUnifiedPatch(text));
+              var isPatch = isUnified || text.indexOf(SPLIT_MARK) >= 0;
               var v5PullEarly = (!isPatch && window.__v5Ctx) ? window.__v5Ctx.parsePull(text) : null;
               var isPull = !!(v5PullEarly && v5PullEarly.ok);
                               if (!isPatch && !isPull && lastSeen === null && inFrame && !window.__apPrimed) { window.__apPrimed = true; lastSeen = text; return; }
@@ -4607,15 +4627,15 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
                       if (!isPull) lastSeen = text;
                       if ((!watching && !inFrame) || !text.trim()) return;
                       if (isPatch) {
-                        var ownPayloadRe = /^\s*(?:PATCH\s+ERROR|PATCHING\s+SESSION\s+INIT|SINGLE-SHOT\s+NEURAL\s+PATCH\s+PAYLOAD|\[Q\s+ONE-SHOT\s+HARDCORE\s+PATCH|\[CMP\s+INTERNAL\s+SLICE|\[LITE\s+MODE:|\[INDEX\s+MODE:|\[Give\s+me\s+the\s+results\s+as\s+Combined\s+Find-and-Replace)/;
-                        if (ownPayloadRe.test(text) || text.indexOf(String.fromCharCode(8203, 8203, 8203)) >= 0) return;
+                        var ownPayloadRe = /^\s*(?:UNIFIED\s+PATCH\s+ERROR|PATCH\s+ERROR|PATCHING\s+SESSION\s+INIT|SINGLE-SHOT\s+NEURAL\s+PATCH\s+PAYLOAD|\[Q\s+ONE-SHOT\s+HARDCORE\s+PATCH|\[CMP\s+INTERNAL\s+SLICE|\[LITE\s+MODE:|\[INDEX\s+MODE:|\[Give\s+me\s+the\s+results\s+as\s+Combined\s+Find-and-Replace|===\s*FFTBOT\s+UNIFIED\s+NEURAL\s+CONTEXT)/;
+                        if (ownPayloadRe.test(text) || text.indexOf(String.fromCharCode(8203, 8203, 8203)) >= 0 || text.indexOf('OUTPUT FORMAT (ZERO OLD-BLOCK ECHO') >= 0) return;
                         if (usedPatch() === patchKey(text)) return;
                         rememberPatch(text);
                         if (window.__CLIP_AUTO_APPLY !== false && window.__extApplyPatch) window.__extApplyPatch(text);
                         return;
                       }
-              if (/^\s*PATCH ERROR/.test(text) || text.indexOf('\u200B\u200B\u200B') >= 0 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[Q ONE-SHOT HARDCORE PATCH') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0 || text.indexOf('[CMP INTERNAL SLICE') >= 0) return;
-              if (window.__v5Ctx && window.__v5Ctx.hasNeedUser(text) && text.indexOf(SPLIT_MARK) < 0) {
+              if (/^\s*(?:UNIFIED\s+)?PATCH ERROR/.test(text) || text.indexOf('\u200B\u200B\u200B') >= 0 || text.indexOf('LITE MODE') >= 0 || text.indexOf('INDEX MODE') >= 0 || text.indexOf('PATCHING SESSION INIT') >= 0 || text.indexOf('SINGLE-SHOT NEURAL PATCH PAYLOAD') >= 0 || text.indexOf('[Q ONE-SHOT HARDCORE PATCH') >= 0 || text.indexOf('[NEURAL_ENGINEERING_SPEC]') >= 0 || text.indexOf('[CMP INTERNAL SLICE') >= 0 || text.indexOf('OUTPUT FORMAT (ZERO OLD-BLOCK ECHO') >= 0) return;
+              if (window.__v5Ctx && window.__v5Ctx.hasNeedUser(text) && !isPatch) {
                 disarm('\u23F8 AI needs your input before patching');
                 if (window.__patchLoop) window.__patchLoop.fail('\u23F8 AI needs clarification');
                 return;
@@ -4692,7 +4712,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         }
         function usedPatch() { try { return localStorage.getItem('aicompiler_lastPatch'); } catch (e) { return null; } }
         function rememberPatch(t) { try { localStorage.setItem('aicompiler_lastPatch', patchKey(t)); } catch (e) {} }
-        window.__apMarkSeen = function (t) { lastSeen = String(t || ''); if (lastSeen) window.__apPrimed = true; if (lastSeen.indexOf(SPLIT_MARK) >= 0) rememberPatch(lastSeen); };
+        window.__apMarkSeen = function (t) { lastSeen = String(t || ''); if (lastSeen) window.__apPrimed = true; if (lastSeen.indexOf(SPLIT_MARK) >= 0 || (window.__unifiedOp && window.__unifiedOp.isUnifiedPatch(lastSeen))) rememberPatch(lastSeen); };
     box.addEventListener('input', function () {
       if (window.__patchLoop && window.__patchLoop.draft) {
         window.__patchLoop.draft(box.value.trim().length > 0);
@@ -4830,16 +4850,22 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
             toast('🥜 Auto-fix stopped after ' + max + ' failed tries — fix it by hand (📋 Copy Error)', 8000);
             return;
           }
-          var S = '===' + 'SPLIT' + '===';
-          var report = 'PATCH ERROR — your last patch was not fully applied. ' +
-            'If it had several blocks, the ones before the failing block ARE already applied.\n\nError: ' + msg;
-          if (/^(Chunk not found|Ambiguous|Low confidence)/.test(msg) && window._failOld && sourceContent) {
+                    var S = '===' + 'SPLIT' + '===';
+          var _uopRetry = !!(window.__unifiedOp && window.__unifiedOp.isEnabled() && (window._lastUnifiedFailSlice || /^UNIFIED PATCH ERROR/i.test(msg)));
+          var report = _uopRetry
+            ? ('UNIFIED PATCH ERROR \u2014 your last @OP patch was not applied (ZERO files changed).\n\nError: ' + msg)
+            : ('PATCH ERROR \u2014 your last patch was not fully applied. If it had several blocks, the ones before the failing block ARE already applied.\n\nError: ' + msg);
+          if (_uopRetry && window._lastUnifiedFailSlice) {
+            report += '\n\nFRESH HASH-ANCHORED CODE (address lines strictly using these line:hash anchors):\n\n' + window._lastUnifiedFailSlice;
+          } else if (/^(Chunk not found|Ambiguous|Low confidence)/.test(msg) && window._failOld && sourceContent) {
             try {
               var failSlice = (window.__v5Ctx && window.__v5Ctx.sliceAroundFail(sourceContent, window._failOld)) || liteSource(sourceContent, window._failOld);
-              report += '\n\nCURRENT CODE (copy the OLD text from here exactly):\n\n' + failSlice;
+              report += '\n\nCURRENT CODE:\n\n' + failSlice;
             } catch (e) {}
           }
-          report += '\n\nFix it and resend ONLY the failed block and any blocks after it in ONE fenced code block (OLD\n' + S + '\nNEW) followed by ===' + 'END_PATCH' + '=== on its own line after the closing fence. Or emit ===' + 'PULL' + '=== ... ===' + 'END_PULL' + '=== if you need fresher lines.';
+          report += _uopRetry
+            ? '\n\nFix the anchor/syntax error and resend ONE complete fenced @OP block ending with @END_UNIFIED (zero OLD blocks, NO "line:hash | " prefixes in replacement lines).'
+            : ('\n\nFix it and resend ONLY the failed block and any blocks after it in ONE fenced code block (OLD\n' + S + '\nNEW) followed by ===' + 'END_PATCH' + '=== on its own line after the closing fence. Or emit ===' + 'PULL' + '=== ... ===' + 'END_PULL' + '=== if you need fresher lines.');
                     if (window.__patchLoop) window.__patchLoop.set(38, '🥜 Auto-fixing patch (try ' + window._nutsErrTries + '/' + max + ')…', { phase: 'retry' });
                     toast('🥜 Patch failed — sending the error to the AI (try ' + window._nutsErrTries + '/' + max + ')', 4000);
           setTimeout(function () {
@@ -4918,9 +4944,23 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       var text = d.aiReply;
       toast('📨 AI reply received (' + text.length + ' chars, ' + (text.match(/@[\w$-]+/g) || []).length + ' tags)', 2500);
       if (window._autoRelease) window._autoRelease();
-      if (window.__v5Ctx && window.__v5Ctx.hasNeedUser(text) && text.indexOf(SPLIT_MARK) < 0) {
+      var uop = window.__unifiedOp;
+      var uCodes = uop ? (d.aiCode || []).filter(function (c) { return uop.isUnifiedPatch(c); }) : [];
+      var hasUnified = !!(uop && ((d.patchKind === 'unified' && d.patchPayload && uop.isUnifiedPatch(d.patchPayload)) || uCodes.length || uop.isUnifiedPatch(text)));
+      if (window.__v5Ctx && window.__v5Ctx.hasNeedUser(text) && !hasUnified && text.indexOf(SPLIT_MARK) < 0) {
         toast('\u23F8 AI needs your input before patching', 6000);
         if (window.__patchLoop) window.__patchLoop.fail('\u23F8 AI needs clarification');
+        return;
+      }
+      if (hasUnified) {
+        var uRaw = (d.patchKind === 'unified' && d.patchPayload)
+          ? String(d.patchPayload)
+          : (uCodes.length ? ('```\n' + uCodes.join('\n\n') + '\n```') : text);
+        var hasUEnd = uop.hasEndUnified(text) || uop.hasEndUnified(uRaw);
+        if (hasUEnd && uRaw.indexOf('@END_UNIFIED') < 0) uRaw += '\n@END_UNIFIED';
+        if (window.__NUTS === true) nutsApply(uRaw, d.aiFinal === true || hasUEnd);
+        else if (window.__AUTO_APPLY_PATCH === true) applyPatch(uRaw);
+        else toast('\u26A1 Unified @OP patch ready: click Copy on the AI reply and it applies by itself', 5000);
         return;
       }
       var codes = (d.aiCode || []).filter(function (c) { return c.indexOf(SPLIT_MARK) >= 0; });
@@ -5058,6 +5098,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     if (window.__apMarkSeen) window.__apMarkSeen(text);
     addToHistory(text);
     try { $errOverlay.style.display = 'none'; } catch (e3) {}
+    if (window.__unifiedOp && window.__unifiedOp.isUnifiedPatch(text)) {
+      await window.__unifiedOp.handlePasteApply(text);
+      return;
+    }
     if (window.__v5Ctx && text.indexOf('===' + 'SPLIT' + '===') < 0) {
       if (window.__v5Ctx.hasNeedUser(text)) {
         toast('\u23F8 AI needs your input before patching', 5000);
@@ -7574,7 +7618,13 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         if (hit >= 0) {
           var s = Math.max(1, hit - 18);
           var e = Math.min(lines.length, hit + 35);
+          if (window.__unifiedOp && window.__unifiedOp.isEnabled()) {
+            return window.__unifiedOp.formatSlice(ff, lines, s, e);
+          }
           return '==== SLICE: ' + ff + ' (L' + s + '-L' + e + ' / ' + lines.length + 'L) ====\n' + lines.slice(s - 1, e).join('\n');
+        }
+        if (window.__unifiedOp && window.__unifiedOp.isEnabled()) {
+          return window.__unifiedOp.formatSlice(ff, lines, 1, Math.min(lines.length, 60));
         }
         return '==== SLICE: ' + ff + ' (L1-L' + Math.min(lines.length, 60) + ' / ' + lines.length + 'L) ====\n' + lines.slice(0, 60).join('\n');
       }
@@ -7669,6 +7719,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         return;
       }
       if (window.__apMarkSeen) window.__apMarkSeen(text);
+      if (window.__unifiedOp && window.__unifiedOp.isUnifiedPatch(text)) {
+        await window.__unifiedOp.handlePasteApply(text);
+        return;
+      }
             // Check V5 NEED_USER / PULL before block parsing
       if (window.__v5Ctx && text.indexOf(TOK_SPLIT) < 0 && !/^[ \t]*={2,}\s*(?:DELETE\s*:|FILE\s*:[^\n]*\((?:DELETE|REMOVE)\))/im.test(text)) {
         if (window.__v5Ctx.hasNeedUser(text)) {
@@ -8075,14 +8129,18 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       'grep:src/http-routes.js:routeName',
       TOK_END_PULL,
       '',
-      '=== STEP B: STRICT MULTI-FILE PATCH FORMAT ===',
-      'Output the ENTIRE patch inside ONE fenced code block:',
-      '==== FILE: path/to/file ====',
-      '<exact unique OLD lines>',
-      TOK_SPLIT,
-      '<NEW lines>',
-      '(Separate edits with ' + TOK_BLOCK + '. Use (CREATE) or (DELETE) in the FILE header when creating/deleting files.)',
-      'Immediately after the closing fence, output ONLY ' + TOK_END_PATCH + ' on its own line.',
+      (window.__unifiedOp && window.__unifiedOp.isEnabled()
+        ? window.__unifiedOp.getFormatPromptBlock(vfs.activeFile || 'path/to/file', true)
+        : [
+            '=== STEP B: STRICT MULTI-FILE PATCH FORMAT ===',
+            'Output the ENTIRE patch inside ONE fenced code block:',
+            '==== FILE: path/to/file ====',
+            '<exact unique OLD lines>',
+            TOK_SPLIT,
+            '<NEW lines>',
+            '(Separate edits with ' + TOK_BLOCK + '. Use (CREATE) or (DELETE) in the FILE header when creating/deleting files.)',
+            'Immediately after the closing fence, output ONLY ' + TOK_END_PATCH + ' on its own line.'
+          ].join('\n')),
       'If ambiguous, explain briefly and end with ' + TOK_NEED_USER + '.',
       '',
       '[TASK ' + vfs.repo + '] ' + instr
@@ -8119,15 +8177,21 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       var vfs = window.__vfs;
       var replyMsg = '';
       if (mfPullHops > MAX_HOPS) {
-        replyMsg = '[CMP MULTI-FILE SLICE CAP] Maximum pull hops (' + MAX_HOPS + ') reached. Produce the final multi-file patch now using ==== FILE: path ====, unique OLD, ' + TOK_SPLIT + ', NEW, and ' + TOK_END_PATCH + '.';
+        replyMsg = (window.__unifiedOp && window.__unifiedOp.isEnabled())
+          ? ('[CMP MULTI-FILE SLICE CAP] Maximum pull hops (' + MAX_HOPS + ') reached. Produce the final fenced @OP patch ending with @END_UNIFIED now using the hash-anchored lines already in chat.')
+          : ('[CMP MULTI-FILE SLICE CAP] Maximum pull hops (' + MAX_HOPS + ') reached. Produce the final multi-file patch now using ==== FILE: path ====, unique OLD, ' + TOK_SPLIT + ', NEW, and ' + TOK_END_PATCH + '.');
       } else {
-        if (window.__patchLoop) window.__patchLoop.set(Math.min(50, 22 + mfPullHops * 5), '📥 Multi-file pull hop ' + mfPullHops + '/' + MAX_HOPS + '…', { phase: 'pull' });
+        if (window.__patchLoop) window.__patchLoop.set(Math.min(50, 22 + mfPullHops * 5), '\uD83D\uDCE5 Multi-file pull hop ' + mfPullHops + '/' + MAX_HOPS + '\u2026', { phase: 'pull' });
         var res = resolveMultiFilePull(pullReq.specs, vfs, 'pull#' + mfPullHops);
+        var _uopMg = !!(window.__unifiedOp && window.__unifiedOp.isEnabled());
+        var sliceTxt = _uopMg ? window.__unifiedOp.anchorSliceText(res.text) : res.text;
         replyMsg = [
-          '[CMP INTERNAL SLICE #' + mfPullHops + '/' + MAX_HOPS + ' — ' + vfs.repo + ' (' + vfs.adapter + ')]',
-          res.text,
+          '[CMP INTERNAL SLICE #' + mfPullHops + '/' + MAX_HOPS + ' \u2014 ' + vfs.repo + ' (' + vfs.adapter + ')]',
+          sliceTxt,
           '',
-          'Emit another ' + TOK_PULL + ' ... ' + TOK_END_PULL + ' if needed, or emit ONE fenced multi-file patch block (==== FILE: path ====, unique OLD, ' + TOK_SPLIT + ', NEW) + ' + TOK_END_PATCH + '.'
+          _uopMg
+            ? ('Emit another ' + TOK_PULL + ' ... ' + TOK_END_PULL + ' if needed, or emit ONE fenced @OP unified patch block (ZERO OLD blocks, exact line:hash anchors) ending with @END_UNIFIED.')
+            : ('Emit another ' + TOK_PULL + ' ... ' + TOK_END_PULL + ' if needed, or emit ONE fenced multi-file patch block (==== FILE: path ====, unique OLD, ' + TOK_SPLIT + ', NEW) + ' + TOK_END_PATCH + '.')
         ].join('\n');
       }
       var payload = replyMsg + '\u200B\u200B\u200B';
@@ -16187,10 +16251,16 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       lines.push(extras);
     }
 
-    if (collected.text) {
+    var _useUnifiedQ1 = !!(window.__unifiedOp && window.__unifiedOp.isEnabled());
+    if (collected.text || (collected.slices && collected.slices.length)) {
       lines.push('');
-      lines.push('[LIVE SOURCE CODE — 100% COMPLETE VERBATIM FILES]');
-      lines.push(collected.text);
+      if (_useUnifiedQ1) {
+        lines.push('[HASH-ANCHORED SOURCE CODE \u2014 100% COMPLETE VERBATIM FILES]');
+        lines.push(window.__unifiedOp.formatSlices(collected.slices, collected.text));
+      } else {
+        lines.push('[LIVE SOURCE CODE \u2014 100% COMPLETE VERBATIM FILES]');
+        lines.push(collected.text);
+      }
     }
 
     lines.push('');
@@ -16202,16 +16272,21 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       lines.push('1. Preserve exact requested target (e.g. line color vs background color) and EVERY literal value. Edit ONLY files belonging to ' + fullRepo + '.');
       lines.push('2. Check late !important override styles (e.g. SIGPILL or final <style> blocks) because !important rules override earlier styles and :root variables.');
     }
-    lines.push('3. ALL required files are attached 100% verbatim above. Emit the complete final patch in ONE SHOT — do NOT request ===PULL=== unless a completely unattached file listed in [OTHER REPO FILES NOT ATTACHED] is strictly needed.');
-    lines.push('4. Never invent or paraphrase OLD lines. Copy OLD verbatim from [LIVE SOURCE CODE] above with 2-4 unique surrounding context lines. Double-check balanced brackets, quotes, tags, and valid syntax (use var inside re-executed JS blocks).');
-    lines.push('5. Output ONE fenced code block containing ONLY exact Find-and-Replace blocks:');
-    lines.push('==== FILE: relative/path ====');
-    lines.push('<exact unique OLD lines copied verbatim>');
-    lines.push(TOK_SPLIT);
-    lines.push('<NEW lines>');
-    lines.push('(Separate multiple edits across one or multiple files with ' + TOK_BLOCK + ' on its own line. Use (CREATE) or (DELETE) in the FILE header only when creating/deleting files.)');
-    lines.push('6. Only if a required file is genuinely missing from [LIVE SOURCE CODE], reply ONLY with:\n' + TOK_PULL + '\nrelative/path:start-end\n' + TOK_END_PULL);
-    lines.push('7. End right after the closing code fence with ONLY: ' + TOK_END_PATCH);
+    lines.push('3. ALL required files are attached 100% verbatim above. Emit the complete final patch in ONE SHOT \u2014 do NOT request ===PULL=== unless a completely unattached file listed in [OTHER REPO FILES NOT ATTACHED] is strictly needed.');
+    if (_useUnifiedQ1) {
+      lines.push(window.__unifiedOp.getFormatPromptBlock((collected.slices && collected.slices[0] && collected.slices[0].file) || 'relative/path', true));
+      lines.push('6. Only if a required file is genuinely missing from [HASH-ANCHORED SOURCE CODE], reply ONLY with:\n' + TOK_PULL + '\nrelative/path:start-end\n' + TOK_END_PULL);
+    } else {
+      lines.push('4. Never invent or paraphrase OLD lines. Copy OLD verbatim from [LIVE SOURCE CODE] above with 2-4 unique surrounding context lines. Double-check balanced brackets, quotes, tags, and valid syntax (use var inside re-executed JS blocks).');
+      lines.push('5. Output ONE fenced code block containing ONLY exact Find-and-Replace blocks:');
+      lines.push('==== FILE: relative/path ====');
+      lines.push('<exact unique OLD lines copied verbatim>');
+      lines.push(TOK_SPLIT);
+      lines.push('<NEW lines>');
+      lines.push('(Separate multiple edits across one or multiple files with ' + TOK_BLOCK + ' on its own line. Use (CREATE) or (DELETE) in the FILE header only when creating/deleting files.)');
+      lines.push('6. Only if a required file is genuinely missing from [LIVE SOURCE CODE], reply ONLY with:\n' + TOK_PULL + '\nrelative/path:start-end\n' + TOK_END_PULL);
+      lines.push('7. End right after the closing code fence with ONLY: ' + TOK_END_PATCH);
+    }
 
     var body = lines.join('\n');
     if (window.__v5Ctx && typeof window.__v5Ctx.registerSentSlices === 'function' && !opts.dryRun) {
@@ -16429,5 +16504,875 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 })();
 </script>
 <!-- CMP_Q_ONESHOT_END -->
+<!-- CMP_UNIFIED_OP_START -->
+<script id="cmp-unified-op">
+(function () {
+  'use strict';
+
+  var LS_KEY          = 'aicompiler_unified_op_v1';
+  var LS_MIRROR_KEY   = 'aicompiler_unified_automirror_v1';
+  var TOK_END_UNIFIED = '@' + 'END_UNIFIED';
+  var FENCE           = String.fromCharCode(96, 96, 96);
+  var MAX_NEW_LINE    = 3000;
+  var DRIFT_WINDOW    = 15;
+
+  var OP_LINE_RE      = /^[ \t]*@OP[ \t]+(REPLACE|INSERT_AFTER|INSERT_BEFORE|DELETE|NEW_FILE|DELETE_FILE|SYNC_FN)[ \t]+(.+?)[ \t]*$/i;
+  var OP_DETECT_RE    = /^[ \t]*@OP[ \t]+(?:REPLACE|INSERT_AFTER|INSERT_BEFORE|DELETE|NEW_FILE|DELETE_FILE|SYNC_FN)[ \t]+(?![<])[^\s]+/m;
+  var ANCHOR_RANGE_RE = /^(\d+):([0-9a-f]{4})(?:\.\.(\d+):([0-9a-f]{4}))?$/i;
+  var PREFIX_STRIP_RE = /^\d{1,6}:[0-9a-f]{4} \| /;
+
+  var PROMPT_ECHO_RES = [
+    /\u200B\u200B\u200B/,
+    /OUTPUT FORMAT \(ZERO OLD-BLOCK ECHO/,
+    /=== FFTBOT UNIFIED NEURAL CONTEXT ===/,
+    /^\s*UNIFIED PATCH ERROR\b/m,
+    /^\s*PATCH ERROR\b/m,
+    /^\s*PATCHING SESSION INIT\b/m,
+    /^\s*\[Q ONE-SHOT HARDCORE PATCH\b/m,
+    /^\s*SINGLE-SHOT NEURAL PATCH PAYLOAD\b/m,
+    /^\s*\[CMP INTERNAL SLICE\b/m
+  ];
+
+  function loadBool(key, defVal) {
+    try {
+      var v = localStorage.getItem(key);
+      if (v === '0' || v === 'false') return false;
+      if (v === '1' || v === 'true') return true;
+    } catch (e) {}
+    return defVal;
+  }
+
+  var enabled = loadBool(LS_KEY, true);
+  var autoMirrorHtml = loadBool(LS_MIRROR_KEY, false);
+
+  function normNL(s) {
+    return String(s == null ? '' : s).replace(/\r\n?/g, '\n');
+  }
+
+  function cleanPath(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^['"`]+|['"`]+$/g, '')
+      .replace(/\\/g, '/')
+      .replace(/^\.\//, '')
+      .replace(/^\/+/, '');
+  }
+
+  function isSafeRepoPath(p) {
+    if (!p) return false;
+    if (p.indexOf('..') >= 0) return false;
+    if (/^[A-Za-z]:/.test(p)) return false;
+    return true;
+  }
+
+  // Deterministic 16-bit folded FNV-1a hash -> 4 lowercase hex chars
+  function lineHash4(line) {
+    var s = String(line == null ? '' : line).replace(/\r$/, '');
+    var h = 0x811c9dc5;
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    var folded = ((h >>> 16) ^ (h & 0xffff)) & 0xffff;
+    return ('0000' + folded.toString(16)).slice(-4);
+  }
+
+  function formatLines(linesOrStr, startLine) {
+    var arr = Array.isArray(linesOrStr) ? linesOrStr : normNL(linesOrStr).split('\n');
+    var base = Math.max(1, parseInt(startLine, 10) || 1);
+    var out = new Array(arr.length);
+    for (var i = 0; i < arr.length; i++) {
+      var ln = base + i;
+      out[i] = ln + ':' + lineHash4(arr[i]) + ' | ' + arr[i];
+    }
+    return out.join('\n');
+  }
+
+  function formatSlice(filePath, allLinesOrStr, startLine, endLine) {
+    var all = Array.isArray(allLinesOrStr) ? allLinesOrStr : normNL(allLinesOrStr).split('\n');
+    var s = Math.max(1, Math.min(all.length, parseInt(startLine, 10) || 1));
+    var e = Math.max(s, Math.min(all.length, parseInt(endLine, 10) || all.length));
+    return '==== FILE: ' + cleanPath(filePath) + ' (L' + s + '-L' + e + ' / ' + all.length + 'L) ====\n' +
+      formatLines(all.slice(s - 1, e), s);
+  }
+
+  function anchorSliceText(rawSliceText) {
+    var txt = normNL(rawSliceText);
+    var lines = txt.split('\n');
+    var out = [];
+    var hdrRe = /^={2,}\s*(?:SLICE|FILE):\s*(.+?)\s*\(L(\d+)-L(\d+)(?:\s*\/\s*\d+L)?\)\s*={2,}\s*$/i;
+    var curLine = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      var hm = hdrRe.exec(ln.trim());
+      if (hm) {
+        curLine = parseInt(hm[2], 10) || 1;
+        out.push(ln);
+        continue;
+      }
+      if (/^\[(?:ALREADY IN CHAT|SYMBOL NOT FOUND|FILE NOT FOUND|GREP|SLICE)/.test(ln.trim())) {
+        curLine = 0;
+        out.push(ln);
+        continue;
+      }
+      if (curLine > 0) {
+        if (PREFIX_STRIP_RE.test(ln)) {
+          out.push(ln);
+        } else {
+          out.push(curLine + ':' + lineHash4(ln) + ' | ' + ln);
+        }
+        curLine++;
+      } else {
+        out.push(ln);
+      }
+    }
+    return out.join('\n');
+  }
+
+  function formatSlices(slices, fallbackText) {
+    if (!Array.isArray(slices) || !slices.length) {
+      return fallbackText ? anchorSliceText(fallbackText) : '';
+    }
+    var parts = [];
+    for (var i = 0; i < slices.length; i++) {
+      var sl = slices[i];
+      if (!sl || !sl.file || typeof sl.text !== 'string') continue;
+      var s = parseInt(sl.startLine, 10) || 1;
+      var arr = normNL(sl.text).split('\n');
+      var e = parseInt(sl.endLine, 10) || (s + arr.length - 1);
+      parts.push('==== FILE: ' + cleanPath(sl.file) + ' (L' + s + '-L' + e + ') ====\n' + formatLines(arr, s));
+    }
+    return parts.join('\n\n');
+  }
+
+  function getFormatPromptBlock(sampleFile, isMulti) {
+    var f = cleanPath(sampleFile || 'relative/path') || 'relative/path';
+    return [
+      'OUTPUT FORMAT (ZERO OLD-BLOCK ECHO \u2014 STRICT MACHINE PARSED):',
+      'Reply with at most ONE plain sentence stating the root cause, followed by ONE fenced code block containing ONLY @OP directives and ending with ' + TOK_END_UNIFIED + ':',
+      FENCE,
+      '@OP REPLACE <file> <startLine:hash>..<endLine:hash>',
+      '(exact replacement lines \u2014 NO "line:hash | " prefixes in output)',
+      '@OP INSERT_AFTER <file> <line:hash>',
+      '(lines to insert immediately after that anchor line)',
+      '@OP INSERT_BEFORE <file> <line:hash>',
+      '(lines to insert immediately before that anchor line)',
+      '@OP DELETE <file> <startLine:hash>..<endLine:hash>',
+      '@OP NEW_FILE <file>',
+      '(complete new file content)',
+      '@OP DELETE_FILE <file>',
+      '@OP SYNC_FN <fnName>',
+      '(optional: write a shared function ONCE to update every file in the repo defining function/fun <fnName> identically)',
+      TOK_END_UNIFIED,
+      FENCE,
+      'UNIFIED @OP RULES:',
+      '- NEVER echo OLD code blocks. Address lines strictly using the exact line:hash anchors shown above (e.g. @OP REPLACE ' + f + ' 42:a3f9..46:9c12).',
+      '- Do NOT include "124:a3f9 | " prefixes inside your replacement/inserted lines.',
+      '- All line:hash anchors in ONE reply refer to the ORIGINAL line numbers shown above (multiple @OPs on the same file are compiled bottom-to-top automatically).',
+      '- Double-check balanced brackets, quotes, tags, imports, and valid syntax (use var inside re-executed JS blocks).',
+      isMulti ? '- You may edit multiple files across the repo in ONE fenced @OP block.' : '',
+      '- End immediately with ' + TOK_END_UNIFIED + ' so CMP validates, applies, and pushes automatically.'
+    ].filter(Boolean).join('\n');
+  }
+
+  function extractFences(text) {
+    var out = [];
+    var cur = null;
+    var lines = normNL(text).split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      var t = ln.trim();
+      if (cur === null) {
+        if (t.indexOf(FENCE) === 0) cur = [];
+        continue;
+      }
+      if (t === FENCE) {
+        out.push(cur.join('\n'));
+        cur = null;
+        continue;
+      }
+      cur.push(ln);
+    }
+    if (cur && cur.length) out.push(cur.join('\n'));
+    return out;
+  }
+
+  function isPromptEcho(text) {
+    var s = String(text || '');
+    for (var i = 0; i < PROMPT_ECHO_RES.length; i++) {
+      if (PROMPT_ECHO_RES[i].test(s)) return true;
+    }
+    return false;
+  }
+
+  function isUnifiedPatch(text) {
+    var s = String(text || '');
+    if (!s || isPromptEcho(s)) return false;
+    var fences = extractFences(s);
+    for (var i = 0; i < fences.length; i++) {
+      if (OP_DETECT_RE.test(fences[i])) return true;
+    }
+    return OP_DETECT_RE.test(s);
+  }
+
+  function hasEndUnified(text) {
+    var s = String(text || '');
+    if (!isUnifiedPatch(s)) return false;
+    var endIdx = s.lastIndexOf(TOK_END_UNIFIED);
+    if (endIdx < 0) return false;
+    var firstOp = s.search(OP_DETECT_RE);
+    return firstOp >= 0 && endIdx > firstOp;
+  }
+
+  function parseUnifiedOps(text) {
+    var raw = normNL(text);
+    var fenced = extractFences(raw).filter(function (f) { return OP_DETECT_RE.test(f); });
+    var body = fenced.length ? fenced.join('\n') : raw;
+    var firstOp = body.search(/^[ \t]*@OP[ \t]+/m);
+    if (firstOp > 0) body = body.slice(firstOp);
+    var endIdx = body.lastIndexOf(TOK_END_UNIFIED);
+    if (endIdx >= 0) body = body.slice(0, endIdx).replace(/\n[ \t]*$/, '');
+
+    var ops = [];
+    var cur = null;
+
+    function flush() {
+      if (!cur) return;
+      // Auto-strip accidental "124:a3f9 | " prefix if the model echoed it
+      var cleaned = [];
+      for (var k = 0; k < cur.body.length; k++) {
+        cleaned.push(cur.body[k].replace(PREFIX_STRIP_RE, ''));
+      }
+      cur.body = cleaned;
+      ops.push(cur);
+      cur = null;
+    }
+
+    var lines = body.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      if (ln.trim() === TOK_END_UNIFIED) { flush(); break; }
+      var m = OP_LINE_RE.exec(ln);
+      if (m) {
+        flush();
+        var kind = m[1].toUpperCase();
+        var rest = m[2].trim();
+        if (kind === 'SYNC_FN') {
+          var fnName = rest.split(/\s+/)[0] || '';
+          if (!/^[A-Za-z_$][\w$]*$/.test(fnName)) {
+            cur = { kind: kind, fnName: fnName, file: '', error: 'Invalid SYNC_FN identifier "' + fnName + '"', body: [] };
+          } else {
+            cur = { kind: kind, fnName: fnName, file: '', body: [] };
+          }
+        } else if (kind === 'NEW_FILE' || kind === 'DELETE_FILE') {
+          var nfPath = cleanPath(rest.split(/\s+/)[0] || '');
+          if (!isSafeRepoPath(nfPath)) {
+            cur = { kind: kind, file: nfPath, error: 'Invalid path "' + nfPath + '"', body: [] };
+          } else {
+            cur = { kind: kind, file: nfPath, body: [] };
+          }
+        } else {
+          var parts = rest.split(/\s+/);
+          var file = cleanPath(parts[0] || '');
+          var spec = parts[1] || '';
+          var am = ANCHOR_RANGE_RE.exec(spec);
+          if (!isSafeRepoPath(file)) {
+            cur = { kind: kind, file: file, error: 'Invalid file path "' + file + '"', body: [] };
+          } else if (!am) {
+            cur = { kind: kind, file: file, error: 'Invalid line:hash anchor "' + spec + '" (expected e.g. 42:a3f9 or 42:a3f9..46:9c12)', body: [] };
+          } else {
+            var sLine = parseInt(am[1], 10);
+            var sHash = am[2].toLowerCase();
+            var eLine = am[3] ? parseInt(am[3], 10) : sLine;
+            var eHash = am[4] ? am[4].toLowerCase() : sHash;
+            if ((kind === 'INSERT_AFTER' || kind === 'INSERT_BEFORE') && am[3]) {
+              cur = { kind: kind, file: file, error: kind + ' takes a single line:hash anchor, not a range ("' + spec + '")', body: [] };
+            } else if (eLine < sLine) {
+              cur = { kind: kind, file: file, error: 'End line ' + eLine + ' < start line ' + sLine + ' in "' + spec + '"', body: [] };
+            } else {
+              cur = { kind: kind, file: file, spec: spec, startLine: sLine, startHash: sHash, endLine: eLine, endHash: eHash, body: [] };
+            }
+          }
+        }
+        continue;
+      }
+      if (cur) cur.body.push(ln);
+    }
+    flush();
+    return ops;
+  }
+
+  function resolveVfsFilePath(rawPath, vfs) {
+    var p = cleanPath(rawPath);
+    if (!vfs || !vfs.files) return p;
+    if (vfs.files[p] && !vfs.files[p].deleted) return p;
+    var keys = Object.keys(vfs.files);
+    var pLo = p.toLowerCase();
+    for (var i = 0; i < keys.length; i++) {
+      if (!vfs.files[keys[i]].deleted && keys[i].toLowerCase() === pLo) return keys[i];
+    }
+    var suffix = keys.filter(function (k) {
+      return !vfs.files[k].deleted && k.toLowerCase().endsWith('/' + pLo);
+    });
+    if (suffix.length === 1) return suffix[0];
+    return p;
+  }
+
+  function resolveAnchor(lines, targetLine, expectedHash) {
+    var want = String(expectedHash || '').toLowerCase();
+    if (targetLine >= 1 && targetLine <= lines.length) {
+      if (lineHash4(lines[targetLine - 1]) === want) {
+        return { ok: true, line: targetLine, snapped: false };
+      }
+    }
+    // Unique local drift snap (+/- DRIFT_WINDOW lines)
+    var lo = Math.max(1, targetLine - DRIFT_WINDOW);
+    var hi = Math.min(lines.length, targetLine + DRIFT_WINDOW);
+    var hits = [];
+    for (var ln = lo; ln <= hi; ln++) {
+      if (lineHash4(lines[ln - 1]) === want) hits.push(ln);
+    }
+    if (hits.length === 1) {
+      return { ok: true, line: hits[0], snapped: true };
+    }
+    var actual = (targetLine >= 1 && targetLine <= lines.length) ? lineHash4(lines[targetLine - 1]) : 'EOF';
+    return {
+      ok: false,
+      reason: hits.length > 1
+        ? ('Anchor ' + targetLine + ':' + want + ' drifted ambiguously (' + hits.length + ' matches near L' + targetLine + ')')
+        : ('Anchor mismatch at L' + targetLine + ': expected hash ' + want + ', actual is ' + actual),
+      nearLine: Math.max(1, Math.min(lines.length || 1, targetLine))
+    };
+  }
+
+  function findFunctionSpan(lines, fnName, filePath) {
+    var ext = String(filePath || '').toLowerCase().split('.').pop();
+    var esc = fnName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    var declRe = (ext === 'kt' || ext === 'kts')
+      ? new RegExp('^[ \\t]*(?:(?:public|private|internal|protected|override|open|suspend|inline|tailrec)\\s+)*fun\\s+' + esc + '\\s*(?:<[^>]*>\\s*)?\\(')
+      : new RegExp('^[ \\t]*(?:export\\s+(?:default\\s+)?)?(?:async\\s+)?function\\s*\\*?\\s*' + esc + '\\s*\\(');
+
+    var found = [];
+    for (var i = 0; i < lines.length; i++) {
+      if (!declRe.test(lines[i])) continue;
+      // Scan forward with string/comment-aware brace matching
+      var depth = 0, opened = false, inStr = '', inBlock = false;
+      var endIdx = -1;
+      for (var j = i; j < lines.length; j++) {
+        var ln = lines[j];
+        for (var c = 0; c < ln.length; c++) {
+          var ch = ln[c];
+          var nx = ln[c + 1];
+          if (inBlock) {
+            if (ch === '*' && nx === '/') { inBlock = false; c++; }
+            continue;
+          }
+          if (inStr) {
+            if (ch === '\\') { c++; continue; }
+            if (ch === inStr) inStr = '';
+            continue;
+          }
+          if (ch === '/' && nx === '/') break;
+          if (ch === '/' && nx === '*') { inBlock = true; c++; continue; }
+          if (ch === '"' || ch === "'" || ch === '`') { inStr = ch; continue; }
+          if (ch === '{') { depth++; opened = true; }
+          else if (ch === '}') {
+            depth--;
+            if (opened && depth === 0) { endIdx = j; break; }
+          }
+        }
+        if (endIdx >= 0) break;
+      }
+      if (endIdx >= 0) {
+        found.push({ start0: i, end0: endIdx + 1, baseIndent: (lines[i].match(/^[ \t]*/) || [''])[0] });
+        i = endIdx;
+      }
+    }
+    return found;
+  }
+
+  function reindentLines(bodyLines, baseIndent) {
+    if (!baseIndent || !bodyLines.length) return bodyLines.slice();
+    var nonEmpty = bodyLines.filter(function (l) { return l.trim().length > 0; });
+    if (!nonEmpty.length) return bodyLines.slice();
+    var minInd = Infinity;
+    for (var i = 0; i < nonEmpty.length; i++) {
+      var len = (nonEmpty[i].match(/^[ \t]*/) || [''])[0].length;
+      if (len < minInd) minInd = len;
+    }
+    if (!isFinite(minInd)) minInd = 0;
+    return bodyLines.map(function (l) {
+      if (!l.trim()) return '';
+      return baseIndent + l.slice(minInd);
+    });
+  }
+
+  function checkLineLengthGuard(origLines, newLines, filePath) {
+    var oldWorst = 0, newWorst = 0;
+    for (var i = 0; i < origLines.length; i++) {
+      if (origLines[i].length > oldWorst) oldWorst = origLines[i].length;
+    }
+    for (var j = 0; j < newLines.length; j++) {
+      if (newLines[j].length > newWorst) newWorst = newLines[j].length;
+      if (/base64,[A-Za-z0-9+\/=]{2000,}/.test(newLines[j])) {
+        return 'UNIFIED PATCH ERROR [BASE64_BLOCKED] (' + filePath + '): embedded base64 blob detected.';
+      }
+    }
+    if (newWorst > MAX_NEW_LINE && newWorst > oldWorst) {
+      return 'UNIFIED PATCH ERROR [LINE_TOO_LONG] (' + filePath + '): line length ' + newWorst + ' exceeds limit ' + MAX_NEW_LINE + '.';
+    }
+    return null;
+  }
+
+  function dryRunUnifiedPatch(patchText, vfsRef) {
+    var ops = parseUnifiedOps(patchText);
+    if (!ops.length) {
+      return { ok: false, code: 'PARSE_ERROR', err: 'UNIFIED PATCH ERROR [PARSE_ERROR]: No valid @OP directives found.' };
+    }
+
+    var vfs = vfsRef || window.__vfs;
+    var hasVfs = !!(vfs && vfs.files && Object.keys(vfs.files).length > 0);
+    var localPath = cleanPath(window.ghFilePath || 'index.html') || 'index.html';
+
+    // Snapshot map: path -> { existed, original, lines, ops: [], replacedWhole: false, deleted: false, created: false }
+    var filesMap = Object.create(null);
+
+    function getFileBucket(rawPath) {
+      var fp = hasVfs ? resolveVfsFilePath(rawPath, vfs) : cleanPath(rawPath || localPath);
+      if (filesMap[fp]) return filesMap[fp];
+      var existed = false, content = '', created = false;
+      if (hasVfs) {
+        var f = vfs.files[fp];
+        if (f && !f.deleted) {
+          existed = true;
+          content = normNL(f.content || '');
+          created = !!f.created;
+        }
+      } else if (fp === localPath && typeof window.sourceContent === 'string') {
+        existed = true;
+        content = normNL(window.sourceContent);
+      }
+      filesMap[fp] = {
+        path: fp,
+        existed: existed,
+        original: content,
+        lines: existed ? content.split('\n') : [],
+        splices: [],
+        wholeContent: null,
+        deleted: false,
+        created: created
+      };
+      return filesMap[fp];
+    }
+
+    // 1. Validate & lower every @OP into coordinate-space splices against original snapshot
+    for (var i = 0; i < ops.length; i++) {
+      var op = ops[i];
+      if (op.error) {
+        return { ok: false, code: 'PARSE_ERROR', err: 'UNIFIED PATCH ERROR [PARSE_ERROR] Op #' + (i + 1) + ': ' + op.error, failFile: op.file || '' };
+      }
+
+      if (op.kind === 'NEW_FILE') {
+        var nb = getFileBucket(op.file);
+        var nfTxt = op.body.join('\n');
+        if (!nfTxt.trim()) {
+          return { ok: false, code: 'EMPTY_NEW_FILE', err: 'UNIFIED PATCH ERROR [EMPTY_NEW_FILE] Op #' + (i + 1) + ': NEW_FILE "' + nb.path + '" has empty content.', failFile: nb.path };
+        }
+        var lgN = checkLineLengthGuard(nb.lines, op.body, nb.path);
+        if (lgN) return { ok: false, code: 'LINE_GUARD', err: lgN, failFile: nb.path };
+        nb.deleted = false;
+        nb.created = !nb.existed;
+        nb.wholeContent = nfTxt;
+        continue;
+      }
+
+      if (op.kind === 'DELETE_FILE') {
+        var db = getFileBucket(op.file);
+        if (!db.existed) {
+          return { ok: false, code: 'FILE_NOT_FOUND', err: 'UNIFIED PATCH ERROR [FILE_NOT_FOUND] Op #' + (i + 1) + ': cannot DELETE_FILE "' + db.path + '" (not in workspace).', failFile: db.path };
+        }
+        db.deleted = true;
+        db.wholeContent = '';
+        continue;
+      }
+
+      if (op.kind === 'SYNC_FN') {
+        var bodyLines = op.body.slice();
+        while (bodyLines.length && !bodyLines[0].trim()) bodyLines.shift();
+        while (bodyLines.length && !bodyLines[bodyLines.length - 1].trim()) bodyLines.pop();
+        if (!bodyLines.length) {
+          return { ok: false, code: 'EMPTY_SYNC_FN', err: 'UNIFIED PATCH ERROR [EMPTY_SYNC_FN] Op #' + (i + 1) + ': SYNC_FN ' + op.fnName + ' has an empty body.' };
+        }
+        var candidatePaths = hasVfs
+          ? Object.keys(vfs.files).filter(function (k) { return !vfs.files[k].deleted && /\.(?:js|mjs|cjs|ts|html|htm|kt|kts)$/i.test(k); })
+          : [localPath];
+        var matchedFiles = 0;
+        for (var ci = 0; ci < candidatePaths.length; ci++) {
+          var cp = candidatePaths[ci];
+          var bkt = getFileBucket(cp);
+          var spans = findFunctionSpan(bkt.lines, op.fnName, cp);
+          if (!spans.length) continue;
+          matchedFiles++;
+          for (var si = 0; si < spans.length; si++) {
+            var sp = spans[si];
+            var repLines = reindentLines(bodyLines, sp.baseIndent);
+            bkt.splices.push({
+              start0: sp.start0,
+              end0: sp.end0,
+              deleteCount: sp.end0 - sp.start0,
+              insertLines: repLines,
+              order: i,
+              label: 'SYNC_FN ' + op.fnName
+            });
+          }
+        }
+        if (matchedFiles === 0) {
+          return { ok: false, code: 'SYNC_FN_NOT_FOUND', err: 'UNIFIED PATCH ERROR [SYNC_FN_NOT_FOUND] Op #' + (i + 1) + ': function "' + op.fnName + '" was not found in any loaded repo file.' };
+        }
+        continue;
+      }
+
+      // Line-anchored ops: REPLACE, INSERT_AFTER, INSERT_BEFORE, DELETE
+      var fb = getFileBucket(op.file);
+      if (!fb.existed) {
+        var sample = hasVfs && vfs.getFilePaths ? vfs.getFilePaths().slice(0, 12).join(', ') : localPath;
+        return {
+          ok: false,
+          code: 'FILE_NOT_FOUND',
+          err: 'UNIFIED PATCH ERROR [FILE_NOT_FOUND] Op #' + (i + 1) + ': "' + op.file + '" not found in workspace.\nUse @OP NEW_FILE for new files. Sample paths: ' + sample,
+          failFile: op.file
+        };
+      }
+
+      var rStart = resolveAnchor(fb.lines, op.startLine, op.startHash);
+      if (!rStart.ok) {
+        var fSlice = formatSlice(fb.path, fb.lines, rStart.nearLine - 12, rStart.nearLine + 18);
+        return {
+          ok: false,
+          code: 'ANCHOR_MISMATCH',
+          err: 'UNIFIED PATCH ERROR [ANCHOR_MISMATCH] Op #' + (i + 1) + ' (' + fb.path + '): ' + rStart.reason,
+          failFile: fb.path,
+          failSlice: fSlice
+        };
+      }
+
+      var rEnd = (op.endLine === op.startLine && op.endHash === op.startHash)
+        ? rStart
+        : resolveAnchor(fb.lines, op.endLine, op.endHash);
+      if (!rEnd.ok) {
+        var fSlice2 = formatSlice(fb.path, fb.lines, rEnd.nearLine - 12, rEnd.nearLine + 18);
+        return {
+          ok: false,
+          code: 'ANCHOR_MISMATCH',
+          err: 'UNIFIED PATCH ERROR [ANCHOR_MISMATCH] Op #' + (i + 1) + ' (' + fb.path + ' end anchor): ' + rEnd.reason,
+          failFile: fb.path,
+          failSlice: fSlice2
+        };
+      }
+
+      if (rEnd.line < rStart.line) {
+        return {
+          ok: false,
+          code: 'INVALID_RANGE',
+          err: 'UNIFIED PATCH ERROR [INVALID_RANGE] Op #' + (i + 1) + ' (' + fb.path + '): resolved end line ' + rEnd.line + ' < start line ' + rStart.line,
+          failFile: fb.path,
+          failSlice: formatSlice(fb.path, fb.lines, rStart.line - 12, rStart.line + 18)
+        };
+      }
+
+      var lgErr = checkLineLengthGuard(fb.lines, op.body, fb.path);
+      if (lgErr) return { ok: false, code: 'LINE_GUARD', err: lgErr, failFile: fb.path };
+
+      if (op.kind === 'REPLACE') {
+        fb.splices.push({
+          start0: rStart.line - 1,
+          end0: rEnd.line,
+          deleteCount: rEnd.line - rStart.line + 1,
+          insertLines: op.body.slice(),
+          order: i,
+          label: 'REPLACE ' + op.spec
+        });
+      } else if (op.kind === 'DELETE') {
+        fb.splices.push({
+          start0: rStart.line - 1,
+          end0: rEnd.line,
+          deleteCount: rEnd.line - rStart.line + 1,
+          insertLines: [],
+          order: i,
+          label: 'DELETE ' + op.spec
+        });
+      } else if (op.kind === 'INSERT_AFTER') {
+        if (!op.body.length) {
+          return { ok: false, code: 'EMPTY_INSERT', err: 'UNIFIED PATCH ERROR [EMPTY_INSERT] Op #' + (i + 1) + ' (' + fb.path + '): INSERT_AFTER has no body lines.', failFile: fb.path };
+        }
+        fb.splices.push({
+          start0: rStart.line,
+          end0: rStart.line,
+          deleteCount: 0,
+          insertLines: op.body.slice(),
+          order: i,
+          label: 'INSERT_AFTER ' + op.spec
+        });
+      } else if (op.kind === 'INSERT_BEFORE') {
+        if (!op.body.length) {
+          return { ok: false, code: 'EMPTY_INSERT', err: 'UNIFIED PATCH ERROR [EMPTY_INSERT] Op #' + (i + 1) + ' (' + fb.path + '): INSERT_BEFORE has no body lines.', failFile: fb.path };
+        }
+        fb.splices.push({
+          start0: rStart.line - 1,
+          end0: rStart.line - 1,
+          deleteCount: 0,
+          insertLines: op.body.slice(),
+          order: i,
+          label: 'INSERT_BEFORE ' + op.spec
+        });
+      }
+    }
+
+    // 2. Overlap check + bottom-to-top splice compilation per file
+    var touchedPaths = Object.keys(filesMap);
+    var staged = Object.create(null);
+    var changedCount = 0;
+
+    for (var t = 0; t < touchedPaths.length; t++) {
+      var tp = touchedPaths[t];
+      var b = filesMap[tp];
+
+      if (b.deleted) {
+        staged[tp] = { existed: b.existed, original: b.original, content: '', deleted: true, created: false };
+        if (b.existed) changedCount++;
+        continue;
+      }
+
+      var finalContent = b.original;
+      if (b.wholeContent !== null) {
+        finalContent = b.wholeContent;
+      } else if (b.splices.length) {
+        // Verify no conflicting overlaps on original coordinates
+        for (var aIdx = 0; aIdx < b.splices.length; aIdx++) {
+          for (var bIdx = aIdx + 1; bIdx < b.splices.length; bIdx++) {
+            var sa = b.splices[aIdx];
+            var sb = b.splices[bIdx];
+            var bothRange = sa.deleteCount > 0 && sb.deleteCount > 0;
+            var overlap = bothRange
+              ? (Math.max(sa.start0, sb.start0) < Math.min(sa.end0, sb.end0))
+              : (sa.deleteCount > 0
+                  ? (sb.start0 > sa.start0 && sb.start0 < sa.end0)
+                  : (sb.deleteCount > 0 && sa.start0 > sb.start0 && sa.start0 < sb.end0));
+            if (overlap) {
+              return {
+                ok: false,
+                code: 'OVERLAPPING_OPS',
+                err: 'UNIFIED PATCH ERROR [OVERLAPPING_OPS] (' + tp + '): "' + sa.label + '" overlaps "' + sb.label + '". Combine them into one @OP REPLACE.',
+                failFile: tp,
+                failSlice: formatSlice(tp, b.lines, Math.min(sa.start0, sb.start0) - 5, Math.max(sa.end0, sb.end0) + 10)
+              };
+            }
+          }
+        }
+
+        // Sort descending by start0 -> ranges before pure inserts at same start0 -> higher op order first
+        var sorted = b.splices.slice().sort(function (x, y) {
+          if (y.start0 !== x.start0) return y.start0 - x.start0;
+          var xDel = x.deleteCount > 0 ? 1 : 0;
+          var yDel = y.deleteCount > 0 ? 1 : 0;
+          if (yDel !== xDel) return yDel - xDel;
+          return y.order - x.order;
+        });
+
+        var work = b.lines.slice();
+        for (var sIdx = 0; sIdx < sorted.length; sIdx++) {
+          var sp2 = sorted[sIdx];
+          var args = [sp2.start0, sp2.deleteCount].concat(sp2.insertLines);
+          Array.prototype.splice.apply(work, args);
+        }
+        finalContent = work.join('\n');
+      }
+
+      if (!b.existed || finalContent !== b.original) changedCount++;
+
+      // Run CMP's full multi-language integrity guard
+      if (window.__multiPatch && typeof window.__multiPatch.validateFileIntegrity === 'function') {
+        var intErr = window.__multiPatch.validateFileIntegrity(tp, finalContent, b.existed ? b.original : '');
+        if (intErr) {
+          return {
+            ok: false,
+            code: 'INTEGRITY_ERROR',
+            err: 'UNIFIED PATCH ERROR [INTEGRITY_ERROR] \u2014 HARDCORE GUARD BLOCKED PATCH:\n\n' + intErr + '\n\nNOTHING WAS CHANGED AND NOTHING WAS PUSHED.',
+            failFile: tp
+          };
+        }
+      }
+
+      staged[tp] = {
+        existed: b.existed,
+        original: b.original,
+        content: finalContent,
+        deleted: false,
+        created: b.created
+      };
+    }
+
+    // Optional HTML mirror (public/index.html <-> index.html) if explicitly enabled
+    if (autoMirrorHtml && hasVfs && vfs.files['public/index.html'] && vfs.files['index.html']) {
+      var touchedPub = !!staged['public/index.html'] && !staged['public/index.html'].deleted;
+      var touchedRoot = !!staged['index.html'] && !staged['index.html'].deleted;
+      if (touchedPub && !touchedRoot) {
+        staged['index.html'] = {
+          existed: true,
+          original: normNL(vfs.files['index.html'].content || ''),
+          content: staged['public/index.html'].content,
+          deleted: false,
+          created: false
+        };
+        touchedPaths.push('index.html');
+      } else if (touchedRoot && !touchedPub) {
+        staged['public/index.html'] = {
+          existed: true,
+          original: normNL(vfs.files['public/index.html'].content || ''),
+          content: staged['index.html'].content,
+          deleted: false,
+          created: false
+        };
+        touchedPaths.push('public/index.html');
+      }
+    }
+
+    if (changedCount === 0) {
+      return { ok: false, code: 'NOOP_PATCH', err: 'UNIFIED PATCH ERROR [NOOP_PATCH]: Patch produced zero net changes across all files.' };
+    }
+
+    return { ok: true, staged: staged, touchedPaths: touchedPaths, opCount: ops.length, changedCount: changedCount };
+  }
+
+  async function handlePasteApply(text) {
+    var vfs = window.__vfs;
+    var hasVfs = !!(vfs && vfs.repo && vfs.files);
+    window.lastClip = text;
+    if (window.__apMarkSeen) window.__apMarkSeen(text);
+    if (typeof window.addToHistory === 'function') window.addToHistory(text);
+    try { var eo = document.getElementById('errOverlay'); if (eo) eo.style.display = 'none'; } catch (e3) {}
+
+    var ind = document.getElementById('bridgeIndicator');
+    if (ind) { ind.textContent = '\u26A1 Compiling @OP\u2026'; ind.className = 'receiving'; }
+
+    if (window._patchGuardBusy) {
+      if (typeof window.toast === 'function') window.toast('\u23F3 Previous patch is still verifying\u2026', 3000);
+      return false;
+    }
+    window._patchGuardBusy = true;
+
+    try {
+      if (window.__patchLoop) {
+        window.__patchLoop.set(52, '\u26A1 Compiling unified @OP patch\u2026', { phase: 'validate' });
+      }
+      if (hasVfs && typeof vfs.syncMirrorFromSource === 'function') vfs.syncMirrorFromSource();
+
+      var dry = dryRunUnifiedPatch(text, hasVfs ? vfs : null);
+      if (!dry.ok) {
+        window._failFile = dry.failFile || '';
+        window._failOld = '';
+        window._lastUnifiedFailSlice = dry.failSlice || '';
+        if (ind) { ind.textContent = '\uD83D\uDCCB Patch: Ready'; ind.className = ''; }
+        if (window.__patchLoop) window.__patchLoop.holdError(40, '\u274C @OP patch blocked (' + (dry.code || 'ERR') + ')');
+        if (typeof window.showErr === 'function') window.showErr(dry.err);
+        if (typeof window.toast === 'function') window.toast('\uD83D\uDEAB @OP patch blocked (' + (dry.code || 'ERR') + ') \u2014 zero files changed', 5000);
+        return false;
+      }
+
+      window._lastUnifiedFailSlice = '';
+      window._failFile = '';
+      window._failOld = '';
+      window._nutsErrTries = 0;
+
+      // Commit to VFS (multi-file or single-file GitHub repo) or local file
+      var touchedPaths = dry.touchedPaths;
+      if (hasVfs && window.__multiPatch && typeof window.__multiPatch.commitStagedToVfs === 'function') {
+        window.__multiPatch.commitStagedToVfs(dry, vfs);
+      } else {
+        var firstP = touchedPaths[0];
+        if (typeof window.pushState === 'function') window.pushState();
+        window.sourceContent = dry.staged[firstP].content;
+        if (typeof window.fileHandle !== 'undefined' && window.fileHandle && typeof window.nativeSilentSave === 'function') {
+          try { await window.nativeSilentSave(window.sourceContent); } catch (eSave) {}
+        }
+      }
+
+      if (typeof window.render === 'function') window.render(window.sourceContent);
+      if (window.__v5Ctx && typeof window.__v5Ctx.invalidateSlices === 'function') window.__v5Ctx.invalidateSlices();
+      if (window._autoRearm) window._autoRearm();
+
+      var targetRepo = window.ghCurrentRepo;
+      var fileListStr = touchedPaths.length <= 3
+        ? touchedPaths.join(', ')
+        : (touchedPaths.slice(0, 2).join(', ') + ' +' + (touchedPaths.length - 2) + ' more');
+      var canAutoPush = !!(hasVfs && window.ghToken && targetRepo && window._loadedRepo && window._loadedRepo === targetRepo);
+
+      if (canAutoPush) {
+        clearTimeout(window._nutsPushTimer);
+        var opCount = dry.opCount;
+        var touchedCount = touchedPaths.length;
+        var runPush = async function () {
+          if (window.ghCurrentRepo !== targetRepo || window._loadedRepo !== targetRepo) return;
+          if (ind) ind.textContent = '\u2B06 Atomic Pushing\u2026';
+          var ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
+          var pushed = await window.ghPushFile('Unified @OP patch (' + touchedCount + ' file' + (touchedCount > 1 ? 's' : '') + ', ' + opCount + ' op' + (opCount > 1 ? 's' : '') + ': ' + fileListStr + ') \u2014 ' + ts);
+          if (ind) { ind.textContent = '\uD83D\uDCCB Patch: Ready'; ind.className = pushed ? 'active' : ''; }
+          if (pushed) {
+            var stL = document.getElementById('statusLeft');
+            if (stL) stL.textContent = '\u26A1 @OP Verified & Pushed (' + touchedCount + ' file' + (touchedCount > 1 ? 's' : '') + ', ' + opCount + ' op' + (opCount > 1 ? 's' : '') + ') @ ' + new Date().toLocaleTimeString();
+          }
+        };
+        if (window.__NUTS === true) {
+          if (ind) { ind.textContent = '\u23F3 Push queued (15s)\u2026'; ind.className = 'receiving'; }
+          if (window.__patchLoop) window.__patchLoop.set(66, '@OP applied (' + dry.opCount + ' ops) \u2014 push queued (15s)\u2026', { phase: 'push-wait', tempView: true });
+          if (typeof window.toast === 'function') window.toast('\uD83E\uDD5C @OP applied (' + dry.opCount + ' ops, ' + touchedCount + ' file) \u2014 atomic push in 15s', 3500);
+          window._nutsPushTimer = setTimeout(runPush, 15000);
+        } else {
+          if (ind) ind.textContent = '\u2B06 Atomic Pushing\u2026';
+          if (window.__patchLoop) window.__patchLoop.set(68, '@OP applied (' + dry.opCount + ' ops) \u2014 pushing\u2026', { phase: 'push', tempView: true });
+          setTimeout(runPush, 0);
+        }
+      } else {
+        if (ind) { ind.textContent = '\uD83D\uDCCB Patch: Ready'; ind.className = 'active'; }
+        if (window.__patchLoop) window.__patchLoop.finish(100, '\u2705 @OP applied locally (' + dry.opCount + ' ops)', false);
+        if (typeof window.toast === 'function') window.toast('\u26A1 @OP applied (' + dry.opCount + ' ops): ' + fileListStr, 3200);
+      }
+      return true;
+    } finally {
+      window._patchGuardBusy = false;
+    }
+  }
+
+  window.__unifiedOp = {
+    VERSION: 1,
+    TOK_END_UNIFIED: TOK_END_UNIFIED,
+    isEnabled: function () { return enabled; },
+    setEnabled: function (on) {
+      enabled = !!on;
+      try { localStorage.setItem(LS_KEY, enabled ? '1' : '0'); } catch (e) {}
+      if (typeof window.toast === 'function') {
+        window.toast(enabled ? '\u26A1 Unified @OP Patch Format ON (zero OLD blocks)' : '\uD83D\uDCCB Legacy ===SPLIT=== Patch Format ON', 2600);
+      }
+    },
+    isAutoMirrorHtml: function () { return autoMirrorHtml; },
+    setAutoMirrorHtml: function (on) {
+      autoMirrorHtml = !!on;
+      try { localStorage.setItem(LS_MIRROR_KEY, autoMirrorHtml ? '1' : '0'); } catch (e) {}
+    },
+    lineHash4: lineHash4,
+    formatLines: formatLines,
+    formatSlice: formatSlice,
+    formatSlices: formatSlices,
+    anchorSliceText: anchorSliceText,
+    getFormatPromptBlock: getFormatPromptBlock,
+    isUnifiedPatch: isUnifiedPatch,
+    hasEndUnified: hasEndUnified,
+    parseUnifiedOps: parseUnifiedOps,
+    dryRunUnifiedPatch: dryRunUnifiedPatch,
+    handlePasteApply: handlePasteApply
+  };
+})();
+</script>
+<!-- CMP_UNIFIED_OP_END -->
 </body>
 </html>
