@@ -8702,7 +8702,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         '</div>' +
       '</div>' +
       '<div id="lsActBar">' +
-        '<button type="button" class="ls-tbtn ls-go" data-act="lock" title="Lock area & inject exact code into payload (Enter)">✓ Inject Code</button>' +
+        '<button type="button" class="ls-tbtn ls-go" data-act="lock" title="Lock area & inject exact code into payload (Enter)">✓ Inject</button>' +
+        '<button type="button" class="ls-tbtn" data-act="snap" title="Capture annotated PNG screenshot + copy to clipboard & lock target">📷 Snap</button>' +
         '<button type="button" class="ls-tbtn" data-act="reset" title="Select new area">↺</button>' +
         '<button type="button" class="ls-tbtn ls-cancel" data-act="close" title="Cancel (Esc)">✕</button>' +
       '</div>';
@@ -8765,7 +8766,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       var dy = Math.max(6, Math.min(oh - dh - 6, sel.y + sel.h - dh));
       drawBar.style.left = dx + 'px';
       drawBar.style.top = dy + 'px';
-      var aw = 186, ah = 38;
+      var aw = 248, ah = 38;
       var ax = Math.max(6, Math.min(ow - aw - 6, sel.x + sel.w - aw));
       var ay = (sel.y + sel.h + 8 + ah <= oh) ? (sel.y + sel.h + 8) : Math.max(6, sel.y - ah - 8);
       actBar.style.left = ax + 'px';
@@ -8792,17 +8793,125 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       ov.classList.remove('open');
       refreshLeafBtnVisual(false);
     }
-    async function lockAndInject() {
+    async function captureAnnotatedTabPng(pvRect, rectCopy, annsCopy) {
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+        return { ok: false, reason: 'Screen capture API unavailable in this browser' };
+      }
+      var stream = null;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { displaySurface: 'browser' },
+          audio: false,
+          preferCurrentTab: true
+        });
+        var video = document.createElement('video');
+        video.srcObject = stream;
+        video.muted = true;
+        await video.play();
+        await new Promise(function (res) { requestAnimationFrame(function () { requestAnimationFrame(res); }); });
+        var vw = video.videoWidth || 0, vh = video.videoHeight || 0;
+        if (!vw || !vh) throw new Error('Empty capture frame');
+        var sxScale = vw / Math.max(1, window.innerWidth);
+        var syScale = vh / Math.max(1, window.innerHeight);
+        var cropX = Math.max(0, Math.round((pvRect.left + rectCopy.x) * sxScale));
+        var cropY = Math.max(0, Math.round((pvRect.top + rectCopy.y) * syScale));
+        var cropW = Math.max(10, Math.min(vw - cropX, Math.round(rectCopy.w * sxScale)));
+        var cropH = Math.max(10, Math.min(vh - cropY, Math.round(rectCopy.h * syScale)));
+        var c = document.createElement('canvas');
+        c.width = cropW;
+        c.height = cropH;
+        var ctx = c.getContext('2d');
+        ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+        drawAnnotationsOnCtx(ctx, annsCopy, 0, 0, (sxScale + syScale) / 2);
+        var blob = await new Promise(function (res) { c.toBlob(res, 'image/png'); });
+        if (!blob) throw new Error('PNG encoding failed');
+        window.__shotBlob = blob;
+        var copiedImg = false;
+        if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            copiedImg = true;
+          } catch (eClip) {}
+        }
+        return { ok: true, blob: blob, copiedImg: copiedImg };
+      } catch (eCap) {
+        return { ok: false, reason: (eCap && eCap.message) ? eCap.message : String(eCap) };
+      } finally {
+        if (stream) {
+          try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (eStop) {}
+        }
+      }
+    }
+    async function lockAndInject(wantSnap) {
       commitTextEditor();
       if (!sel || sel.w < 10 || sel.h < 10) {
         if (typeof window.toast === 'function') window.toast('⚠️ Drag to select an area on the preview first', 2400);
         return;
       }
+      var pv = document.getElementById('preview');
+      var pvRect = pv ? pv.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
       var rectCopy = { x: sel.x, y: sel.y, w: sel.w, h: sel.h };
       var annsCopy = JSON.parse(JSON.stringify(anns));
+      var textNotes = annsCopy.filter(function (a) { return a.type === 'text' && a.text; }).map(function (a) { return a.text; });
       closeUI();
+
+      var snapRes = null;
+      if (wantSnap) {
+        await new Promise(function (res) { requestAnimationFrame(function () { requestAnimationFrame(res); }); });
+        snapRes = await captureAnnotatedTabPng(pvRect, rectCopy, annsCopy);
+      }
+
+      var isMulti = !!(window.__vfs && window.__vfs.isMultiFile && window.__vfs.isMultiFile());
       var forensic = inspectLightshotArea(rectCopy, annsCopy);
-      var sig = fastHash(JSON.stringify(rectCopy) + '|' + JSON.stringify(annsCopy) + '|' + forensic.anchors.join(','));
+      var crossOriginNoBridge = false;
+      var matchedFiles = [];
+
+      if (isMulti && typeof window.__mfInspectLive === 'function') {
+        if (!forensic.elements.length) {
+          var liveRes = await window.__mfInspectLive(rectCopy, annsCopy);
+          if (liveRes && Array.isArray(liveRes.elements) && liveRes.elements.length) {
+            forensic.elements = liveRes.elements.map(function (el) {
+              return {
+                selector: el.selector || el.tag || 'el',
+                parent: el.parent || '',
+                id: el.id || '',
+                classes: Array.isArray(el.classes) ? el.classes : [],
+                text: el.text || '',
+                via: Array.isArray(el.via) ? el.via : (el.via ? [el.via] : []),
+                rect: el.rect || '',
+                styles: el.styles || '',
+                hit: el.hit || 'live',
+                snippet: el.snippet || ''
+              };
+            });
+          } else if (liveRes && liveRes.crossOrigin && !liveRes.bridged) {
+            crossOriginNoBridge = true;
+          }
+        }
+        if (typeof window.__mfMapVisual === 'function') {
+          var mapped = window.__mfMapVisual(forensic.elements, textNotes.join('; '), rectCopy, window.__vfs);
+          matchedFiles = (mapped && Array.isArray(mapped.matchedFiles)) ? mapped.matchedFiles : [];
+          var noteLines = annsCopy.map(function (a, i) {
+            if (a.type === 'text') return '  - Text Note #' + (i + 1) + ' at (' + Math.round(rectCopy.x + a.x) + ',' + Math.round(rectCopy.y + a.y) + '): "' + a.text + '"';
+            if (a.type === 'arrow') return '  - Arrow #' + (i + 1) + ' pointing to (' + Math.round(rectCopy.x + a.x2) + ',' + Math.round(rectCopy.y + a.y2) + ')';
+            if (a.type === 'rect') return '  - Highlight Box #' + (i + 1) + ' (' + Math.round(Math.abs(a.x2 - a.x1)) + 'x' + Math.round(Math.abs(a.y2 - a.y1)) + ')';
+            return '  - ' + a.type.toUpperCase() + ' mark #' + (i + 1);
+          });
+          var repParts = [mapped && mapped.report ? mapped.report : forensic.visualReport];
+          if (noteLines.length) repParts.push('USER VISUAL ANNOTATIONS:\n' + noteLines.join('\n'));
+          if (crossOriginNoBridge) {
+            repParts.push('NOTE: Cross-origin live preview had no cmpInspect bridge; rely on annotated screenshot/notes and region coordinates.');
+          }
+          forensic.visualReport = repParts.filter(Boolean).join('\n\n');
+          forensic.anchors = forensic.elements.reduce(function (acc, el) {
+            if (el.id && acc.indexOf('#' + el.id) < 0) acc.push('#' + el.id);
+            (el.classes || []).slice(0, 2).forEach(function (c) { if (c && acc.indexOf('.' + c) < 0) acc.push('.' + c); });
+            return acc;
+          }, forensic.anchors || []).slice(0, 12);
+        }
+      }
+
+      var sig = fastHash(JSON.stringify(rectCopy) + '|' + JSON.stringify(annsCopy) + '|' + forensic.anchors.join(',') + '|' + matchedFiles.join(','));
       lsState.active = true;
       lsState.sig = sig;
       lsState.rect = rectCopy;
@@ -8810,30 +8919,61 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       lsState.elements = forensic.elements;
       lsState.localRanges = forensic.localRanges;
       lsState.anchors = forensic.anchors;
+      lsState.matchedFiles = matchedFiles;
       lsState.visualReport = forensic.visualReport;
+
+      if (typeof window.__mfSyncVisualState === 'function') {
+        window.__mfSyncVisualState({
+          active: true,
+          rect: rectCopy,
+          note: textNotes.join('; '),
+          elements: forensic.elements,
+          matchedFiles: matchedFiles,
+          report: forensic.visualReport
+        });
+      }
       refreshLeafBtnVisual(false);
-      // If input box is empty and user wrote Lightshot text notes, pre-fill prompt automatically
+      var lbtn = document.getElementById('leafShotBtn');
+      if (lbtn && isMulti) {
+        var bEl = lbtn.querySelector('.ls-badge');
+        if (bEl) bEl.textContent = String(matchedFiles.length || forensic.elements.length || annsCopy.length || '✓');
+      }
+
       var inp = document.getElementById('aiInstruction');
-      var textNotes = annsCopy.filter(function (a) { return a.type === 'text' && a.text; }).map(function (a) { return a.text; });
       if (inp && !(inp.value || '').trim() && textNotes.length) {
         inp.value = textNotes.join('; ');
       }
       var sliceCount = forensic.localRanges.length;
       var elCount = forensic.elements.length;
       if (typeof window.toast === 'function') {
-        window.toast('🍃 Locked: ' + elCount + ' UI element(s) → ' + sliceCount + ' exact code slice(s) injected', 2800);
+        if (wantSnap && snapRes && snapRes.ok) {
+          window.toast('📷 Annotated PNG ' + (snapRes.copiedImg ? 'copied to clipboard' : 'attached') + ' · ' + elCount + ' DOM hit(s)', 3600);
+        } else if (wantSnap && snapRes && !snapRes.ok) {
+          window.toast('🍃 Target locked (PNG capture skipped: ' + snapRes.reason + ')', 3400);
+        } else if (isMulti && crossOriginNoBridge) {
+          window.toast('🍃 Area + marks locked (cross-origin Live needs 🍃 Bridge for DOM hits, or use 📷 Snap)', 4200);
+        } else if (isMulti) {
+          window.toast('🍃 Locked: ' + elCount + ' DOM hit(s) → ' + matchedFiles.length + ' repo file(s) ready for ▲', 3000);
+        } else {
+          window.toast('🍃 Locked: ' + elCount + ' UI element(s) → ' + sliceCount + ' exact code slice(s) injected', 2800);
+        }
       }
       if (window.__NEIL_CTRL) window.__NEIL_CTRL.onMarksChanged();
+      if (window.__multiGate && window.__multiGate.resetCache) window.__multiGate.resetCache();
       var curTxt = inp ? (inp.value || '').trim() : '';
       if (!curTxt && inp) inp.focus();
     }
     function openUI() {
+      var tLive = document.getElementById('mfTabLive');
+      if (tLive && document.body && document.body.classList.contains('mf-active') && !tLive.classList.contains('active') && tLive.style.display !== 'none') {
+        tLive.click();
+      }
       var pv = document.getElementById('preview');
       if (!pv || !pv.offsetWidth || !pv.offsetHeight) {
-        if (typeof window.toast === 'function') window.toast('⚠️ Switch to Web Preview first', 2400);
+        if (typeof window.toast === 'function') window.toast('⚠️ Switch to Live / Web Preview first', 2400);
         return;
       }
-      if (!getRawSource()) {
+      if (!getRawSource() && !(window.__vfs && window.__vfs.repo)) {
         if (typeof window.toast === 'function') window.toast('⚠️ Load a repo first', 2400);
         return;
       }
@@ -8993,7 +9133,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       var btn = e.target.closest('button');
       if (!btn) return;
       var act = btn.getAttribute('data-act');
-      if (act === 'lock') lockAndInject();
+      if (act === 'lock') lockAndInject(false);
+      else if (act === 'snap') lockAndInject(true);
       else if (act === 'reset') { sel = null; anns = []; setTool('move'); positionUI(); }
       else if (act === 'close') closeUI();
     });
@@ -9357,24 +9498,29 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
   function getRenderBridgeSnippet() {
     return [
-      '// Drop into DRVBOT/public/js/cmp-bridge.js and include via <scr' + 'ipt src="/js/cmp-bridge.js"></scr' + 'ipt>',
-      '(function(){',
+      '// Paste before </body> in public/index.html for instant cross-origin Lightshot DOM inspect',
+      '<scr' + 'ipt id="cmp-inspect-bridge">(function(){',
       '  window.addEventListener("message", function(ev){',
       '    var d = ev.data; if (!d || !d.cmpInspect) return;',
-      '    var b = d.cmpInspect, out = [], all = document.body ? document.body.querySelectorAll("*") : [];',
-      '    for (var i = 0; i < all.length && out.length < 12; i++) {',
-      '      var el = all[i]; if (/^(SCRIPT|STYLE|LINK|META|BR|SVG|PATH)$/.test(el.tagName)) continue;',
-      '      var r = el.getBoundingClientRect(); if (r.width < 3 || r.height < 3) continue;',
-      '      var ix = Math.min(b.x + b.w, r.right) - Math.max(b.x, r.left);',
-      '      var iy = Math.min(b.y + b.h, r.bottom) - Math.max(b.y, r.top);',
-      '      if (ix <= 0 || iy <= 0 || (ix * iy) / (r.width * r.height) < 0.4) continue;',
-      '      var cls = (typeof el.className === "string" ? el.className.trim().split(/\\s+/).filter(Boolean) : []);',
+      '    var b = d.cmpInspect, seen = [], out = [];',
+      '    function push(el, via){',
+      '      if (!el || !el.tagName || /^(SCRIPT|STYLE|LINK|META|BR|NOSCRIPT|HTML|HEAD|BODY|PATH|G)$/.test(el.tagName)) return;',
+      '      if (seen.indexOf(el) >= 0) return; seen.push(el);',
+      '      var r = el.getBoundingClientRect(); if (r.width < 3 || r.height < 3) return;',
+      '      var cls = typeof el.className === "string" ? el.className.trim().split(/\\s+/).filter(Boolean) : [];',
       '      var cs = getComputedStyle(el);',
-      '      out.push({ selector: el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (cls.length ? "." + cls.slice(0,2).join(".") : ""), id: el.id || "", classes: cls, text: (el.innerText || "").trim().slice(0, 40), styles: "bg:" + cs.backgroundColor + "; col:" + cs.color + "; font:" + cs.fontSize });',
+      '      out.push({ selector: el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (cls.length ? "." + cls.slice(0,2).join(".") : ""), id: el.id || "", classes: cls, text: (el.innerText || "").trim().slice(0, 40), via: via ? [via] : [], rect: Math.round(r.left) + "," + Math.round(r.top) + " " + Math.round(r.width) + "x" + Math.round(r.height), styles: "bg:" + cs.backgroundColor + "; col:" + cs.color + "; font:" + cs.fontSize });',
       '    }',
-      '    ev.source.postMessage({ cmpInspectResult: { reqId: b.reqId, elements: out } }, "*");',
+      '    (b.points || []).forEach(function(pt){ try { push(document.elementFromPoint(pt.x, pt.y), pt.via || "mark"); } catch(e){} });',
+      '    var all = document.body ? document.body.querySelectorAll("*") : [];',
+      '    for (var i = 0; i < all.length && out.length < 14; i++) {',
+      '      var el = all[i], r = el.getBoundingClientRect(); if (r.width < 3 || r.height < 3) continue;',
+      '      var ix = Math.min(b.x + b.w, r.right) - Math.max(b.x, r.left), iy = Math.min(b.y + b.h, r.bottom) - Math.max(b.y, r.top);',
+      '      if (ix > 0 && iy > 0 && (ix * iy) / (r.width * r.height) >= 0.4) push(el, "");',
+      '    }',
+      '    ev.source.postMessage({ cmpInspectResult: { reqId: b.reqId, elements: out.slice(0, 14) } }, "*");',
       '  });',
-      '})();'
+      '})();</scr' + 'ipt>'
     ].join('\n');
   }
   // Expose visual report hook consumed automatically by Patch 3's cmp-multigate-core
@@ -9809,25 +9955,68 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
         resolve(Array.isArray(data.cmpInspectResult.elements) ? data.cmpInspectResult.elements : []);
       }
     });
-    // Capture-phase intercept on #leafShotBtn for multi-file repos
+    // Expose multi-file live inspection + VFS visual mapping to the unified full Lightshot overlay (#lsOverlay)
+    window.__mfInspectLive = async function (rect, anns) {
+      var pv = document.getElementById('preview');
+      if (!pv) return { elements: [], crossOrigin: false, bridged: false };
+      var pts = [];
+      (anns || []).forEach(function (a, idx) {
+        if (a.type === 'arrow') {
+          pts.push({ x: rect.x + a.x2, y: rect.y + a.y2, via: 'Arrow#' + (idx + 1) + ' tip' });
+          pts.push({ x: rect.x + a.x1, y: rect.y + a.y1, via: 'Arrow#' + (idx + 1) + ' start' });
+        } else if (a.type === 'rect') {
+          pts.push({ x: rect.x + Math.min(a.x1, a.x2) + Math.abs(a.x2 - a.x1) / 2, y: rect.y + Math.min(a.y1, a.y2) + Math.abs(a.y2 - a.y1) / 2, via: 'Box#' + (idx + 1) });
+        } else if (a.type === 'text') {
+          pts.push({ x: rect.x + a.x, y: rect.y + a.y, via: 'Note "' + a.text + '"' });
+        } else if ((a.type === 'pen' || a.type === 'marker') && a.pts && a.pts.length) {
+          var mid = a.pts[Math.floor(a.pts.length / 2)];
+          pts.push({ x: rect.x + mid.x, y: rect.y + mid.y, via: a.type + '#' + (idx + 1) });
+        }
+      });
+      try {
+        if (pv.contentDocument && pv.contentDocument.body) {
+          var sameEls = await inspectMultiPreview(rect);
+          return { elements: sameEls, crossOrigin: false, bridged: false };
+        }
+      } catch (eXo) {}
+      if (!pv.contentWindow) return { elements: [], crossOrigin: true, bridged: false };
+      return await new Promise(function (resolve) {
+        var reqId = 'ins_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+        var done = false;
+        var timer = setTimeout(function () {
+          if (done) return;
+          done = true;
+          if (state.pendingInspect && state.pendingInspect.reqId === reqId) state.pendingInspect = null;
+          resolve({ elements: [], crossOrigin: true, bridged: false });
+        }, 900);
+        state.pendingInspect = {
+          reqId: reqId,
+          timer: timer,
+          resolve: function (els) {
+            if (done) return;
+            done = true;
+            resolve({ elements: Array.isArray(els) ? els : [], crossOrigin: true, bridged: true });
+          }
+        };
+        try {
+          pv.contentWindow.postMessage({ cmpInspect: { reqId: reqId, x: rect.x, y: rect.y, w: rect.w, h: rect.h, points: pts } }, '*');
+        } catch (ePost) {
+          clearTimeout(timer);
+          if (state.pendingInspect && state.pendingInspect.reqId === reqId) state.pendingInspect = null;
+          resolve({ elements: [], crossOrigin: true, bridged: false });
+        }
+      });
+    };
+    window.__mfSyncVisualState = function (vis) {
+      state.visual = vis || { active: false, rect: null, note: '', elements: [], matchedFiles: [], report: '' };
+    };
+    window.__mfMapVisual = mapVisualElementsToVfs;
     var lbtn = document.getElementById('leafShotBtn');
-    if (lbtn && !lbtn.__mfHooked) {
-      lbtn.__mfHooked = true;
-      lbtn.addEventListener('click', function (e) {
-        if (!window.__vfs || !window.__vfs.isMultiFile || !window.__vfs.isMultiFile()) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        if (d.lsOv.classList.contains('open')) closeOv();
-        else openOv();
-      }, true);
-      lbtn.addEventListener('contextmenu', function (e) {
-        if (!window.__vfs || !window.__vfs.isMultiFile || !window.__vfs.isMultiFile()) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
+    if (lbtn && !lbtn.__mfClearHooked) {
+      lbtn.__mfClearHooked = true;
+      lbtn.addEventListener('contextmenu', function () {
         state.visual = { active: false, rect: null, note: '', elements: [], matchedFiles: [], report: '' };
-        lbtn.classList.remove('ls-marked');
-        if (typeof window.toast === 'function') window.toast('🍃 Multi-file UI target cleared', 1800);
-      }, true);
+      });
     }
   }
   async function inspectMultiPreview(rect) {
@@ -16199,9 +16388,13 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 
   function collectLiveExtras(filesMap, lightshot) {
     var extras = [];
+    var mgRep = (typeof window.__mgVisualReport === 'function') ? String(window.__mgVisualReport() || '').trim() : '';
     if (lightshot && lightshot.active && lightshot.visualReport) {
       extras.push('[LIGHTSHOT VISUAL TARGET]\n' + lightshot.visualReport);
-    } else if (window.__shotInfo) {
+    } else if (mgRep) {
+      extras.push('[LIGHTSHOT VISUAL TARGET]\n' + mgRep);
+    }
+    if (window.__shotInfo) {
       extras.push(window.__shotInfo);
     }
     try {
