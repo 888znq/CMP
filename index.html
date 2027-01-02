@@ -3355,7 +3355,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var STYLE_CLOSE_RE = new RegExp('<\\/sty' + 'le>', 'i');
     var SCRIPT_OPEN_RE  = new RegExp('<scr' + 'ipt\\b', 'i');
     var SCRIPT_CLOSE_RE = new RegExp('<\\/scr' + 'ipt>', 'i');
-    var MAX_PULL_HOPS = 5;
+    var MAX_PULL_HOPS = 20;
     var MAX_SLICE_LINES = 220;
     var MAX_EXPLICIT_RANGE_LINES = 400;
     var MAX_PULL_CHARS = 20000;
@@ -8173,7 +8173,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
       if (!isMultiGateActive()) return orig.handlePull(pullReq, rawText, fromClip);
       if (!pullReq || !pullReq.ok) return false;
       mfPullHops++;
-      var MAX_HOPS = 6;
+      var MAX_HOPS = 20;
       var vfs = window.__vfs;
       var replyMsg = '';
       if (mfPullHops > MAX_HOPS) {
@@ -14462,7 +14462,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   }
   // Hydrate lightweight prefs from localStorage
   (function hydrateLs() {
-    mem.off = safeLsGet(LS_OFF) === '1';
+    mem.off = safeLsGet(LS_OFF) !== '0';
     var raw = safeLsGet(LS_ALIASES);
     if (raw) {
       try {
