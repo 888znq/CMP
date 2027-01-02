@@ -8379,8 +8379,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     return Math.min(lines.length, startIdx + 12);
   }
   function mapElementsToExactSourceRanges(els, src) {
-    var numbered = getNumberedCached(src);
-    var lines = numbered.lines;
+    var lines = String(src || '').replace(/\r\n?/g, '\n').split('\n');
     var zones = findZonesInLines(lines);
     var ranges = [];
     var anchors = [];
