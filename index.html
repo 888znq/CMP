@@ -5010,7 +5010,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     var _hasTags = _tg.filter(function (x) { return x !== 'auto' && x !== 'code' && x !== 'fresh'; }).length > 0;
     var _cleanInstr = instruction.replace(/(?:^|\s)@(?:code|fresh)\b/gi, ' ').replace(/\s{2,}/g, ' ').trim();
     var _lb = document.getElementById('incLite');
-    var _useV5 = !!(wantSource && wantInstr && _cleanInstr && _lb && _lb.checked && sourceContent && sourceContent.split('\n').length >= 120 && !_hasTags && !_auto && !_forceCode && window.__v5Ctx);
+    var _useV5 = !!(wantSource && wantInstr && _cleanInstr && _lb && _lb.checked && sourceContent && !_forceCode && window.__v5Ctx);
     if (_useV5) {
       var _v5Extras = [];
       if (window.__aiExtra) { try { _v5Extras = window.__aiExtra(true, _cleanInstr).filter(Boolean); } catch (aiEx) {} }
@@ -11685,7 +11685,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
     return defVal;
   }
 
-  var enabled = loadBool(LS_KEY, true);
+  var enabled = true;
   var autoMirrorHtml = loadBool(LS_MIRROR_KEY, false);
 
   function normNL(s) {
