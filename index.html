@@ -8247,6 +8247,10 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 (function () {
   'use strict';
   var SLICE_PAD       = 6;
+  var STYLE_OPEN_RE   = new RegExp('<sty' + 'le\\b', 'i');
+  var STYLE_CLOSE_RE  = new RegExp('<\\/sty' + 'le>', 'i');
+  var SCRIPT_OPEN_RE  = new RegExp('<scr' + 'ipt\\b', 'i');
+  var SCRIPT_CLOSE_RE = new RegExp('<\\/scr' + 'ipt>', 'i');
   var MAX_SLICE_LINES = 240;
   // D1 cleanup: purge legacy Gemini localStorage entries if present
   ['aicompiler_gate_' + 'key', 'aicompiler_gate_' + 'bypass', 'aicompiler_gate_' + 'fast_model'].forEach(function (k) {
