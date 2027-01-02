@@ -15900,7 +15900,7 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
 <script id="cmp-q-oneshot">
 (function () {
   'use strict';
-  var PREF_KEY      = 'aicompiler_q_oneshot_v1';
+  var PREF_KEY      = 'aicompiler_q_oneshot_v2';
   var TOK_SPLIT     = '===' + 'SPLIT' + '===';
   var TOK_BLOCK     = '===' + 'BLOCK' + '===';
   var TOK_END_PATCH = '===' + 'END_PATCH' + '===';
@@ -15927,8 +15927,8 @@ For multiple independent fixes, separate each OLD===SPLIT===NEW pair with ===BLO
   function loadEnabled() {
     try {
       var v = localStorage.getItem(PREF_KEY);
-      return v === null ? true : (v === '1' || v === 'true');
-    } catch (e) { return true; }
+      return v === '1' || v === 'true';
+    } catch (e) { return false; }
   }
   function saveEnabled(on) {
     try { localStorage.setItem(PREF_KEY, on ? '1' : '0'); } catch (e) {}
