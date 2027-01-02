@@ -1,5 +1,5 @@
 {
-  "version": 27,
+  "version": 28,
   "synonyms": {
     "kaam nahi kar raha": "not working",
     "kaam nhi kar raha": "not working",
@@ -139,7 +139,7 @@
   "symbolBoosts": {},
   "fileBoosts": {
     "theme": {
-      "index.html": 8
+      "index.html": 13
     },
     "amber": {
       "index.html": 8
@@ -184,7 +184,7 @@
       "index.html": 24
     },
     "some": {
-      "index.html": 24
+      "index.html": 29
     },
     "four": {
       "index.html": 16
@@ -258,6 +258,12 @@
     "which": {
       "app/src/main/java/com/q/app/ZoneSwipeLauncher.kt": 16,
       "index.html": 8
+    },
+    "chnage": {
+      "index.html": 5
+    },
+    "colourful": {
+      "index.html": 5
     }
   }
 }
